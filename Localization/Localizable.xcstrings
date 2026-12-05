@@ -1,6 +1,57 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "%lld selected": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "%lld ausgewählt"}}}
+    },
+    "Clear selection": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Auswahl aufheben"}}}
+    },
+    "Select formula %@": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Formel %@ auswählen"}}}
+    },
+    "Select cask %@": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Cask %@ auswählen"}}}
+    },
+    "Upgrade selected": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Auswahl aktualisieren"}}}
+    },
+    "Upgrade selected packages?": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Ausgewählte Pakete aktualisieren?"}}}
+    },
+    "Selected packages: %lld": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Ausgewählte Pakete: %lld"}}}
+    },
+    "Homebrew may also update dependencies or packages that depend on them.": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Homebrew kann auch Abhängigkeiten oder davon abhängige Pakete aktualisieren."}}}
+    },
+    "Selection could not be verified": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Auswahl konnte nicht bestätigt werden"}}}
+    },
+    "Review the updated list before trying again.": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Prüfe vor einem neuen Versuch die aktuelle Liste."}}}
+    },
+    "Another Brewwery session is changing Homebrew.": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Eine andere Brewwery-Sitzung nimmt gerade Änderungen an Homebrew vor."}}}
+    },
+    "Homebrew is still running. Wait before starting another operation.": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Homebrew läuft noch. Neue Änderungen sind zurzeit gesperrt."}}}
+    },
+    "Brewwery closed before it received a result.": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Brewwery wurde beendet, bevor ein Ergebnis vorlag."}}}
+    },
+    "Brewwery cannot verify the last operation. Changes are blocked.": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Brewwery kann den letzten Vorgang nicht prüfen. Änderungen sind gesperrt."}}}
+    },
+    "Operation interrupted; result unknown": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Vorgang unterbrochen; Ergebnis unbekannt"}}}
+    },
+    "Review the previous Homebrew operation before making more changes.": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Prüfe den letzten Homebrew-Vorgang, bevor du weitere Änderungen vornimmst."}}}
+    },
+    "Interrupted": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Unterbrochen"}}}
+    },
     "Could not check installed dependents.": {
       "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Installierte abhängige Pakete konnten nicht geprüft werden."}}}
     },

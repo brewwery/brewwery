@@ -6,12 +6,13 @@ import SwiftUI
 /// Three distinct actions that the UI keeps deliberately separate:
 /// * **Refresh list** re-reads `brew outdated` — no network writes, no confirmation.
 /// * **Check for updates** runs `brew update`, which refreshes Homebrew's *metadata* only.
-/// * **Upgrade all / Upgrade** run `brew upgrade`, which changes installed packages.
+/// * **Upgrade**, **Upgrade selected** and **Upgrade all** change installed packages.
 struct UpdatesView: View {
     @Environment(AppEnvironment.self) private var brewwery
 
     private enum Pending: Equatable {
         case upgradeOne(PackageReference)
+        case upgradeSelected(UpgradeSelection)
         case upgradeAll
         case metadata
         case unpin(String)
@@ -31,7 +32,9 @@ struct UpdatesView: View {
         }
         .task { if updates.lastChecked == nil { await updates.refresh() } }
         .confirmation($confirmation, isWorking: brewwery.operations.isRunning) { _ in
-            Task { await confirm() }
+            guard let action = pending else { return }
+            pending = nil
+            Task { await confirm(action) }
         }
     }
 
@@ -63,7 +66,7 @@ struct UpdatesView: View {
                     confirmLabel: "Upgrade"
                 )
             }
-            .disabled(isBusy || updates.count == 0)
+            .disabled(isBusy || updates.count == 0 || !updates.selectedIDs.isEmpty)
         }
     }
 
@@ -127,9 +130,29 @@ struct UpdatesView: View {
             OperationProgressPanel()
 
             if !updates.updates.isEmpty {
+                selectionToolbar
                 table
             }
         }
+    }
+
+    private var selectionToolbar: some View {
+        HStack(spacing: Metrics.rowSpacing) {
+            Text("\(updates.selectedIDs.count) selected")
+                .font(BrewweryFont.controlLabel)
+            if !updates.selectedIDs.isEmpty {
+                Button("Clear selection") { updates.clearSelection() }
+                    .brewweryButton(.ghost, height: Metrics.compactControlHeight)
+            }
+            Spacer()
+            ActionButton(title: "Upgrade selected", systemImage: "arrow.down.circle", variant: .primary) {
+                guard let selection = updates.selectionForConfirmation() else { return }
+                pending = .upgradeSelected(selection)
+                confirmation = .upgradeSelection(selection)
+            }
+            .disabled(updates.selectedIDs.isEmpty)
+        }
+        .disabled(isBusy)
     }
 
     private var table: some View {
@@ -138,14 +161,26 @@ struct UpdatesView: View {
             items: updates.updates,
             columns: [
                 TableColumnSpec("Package", width: .flexible(minimum: 180, weight: 2)) { update in
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(update.name)
-                            .font(BrewweryFont.controlLabel)
-                            .foregroundStyle(BrewweryColor.foreground)
-                        if update.installedVersions.count > 1 {
-                            Text(update.installedVersions.joined(separator: ", "))
-                                .font(BrewweryFont.caption)
-                                .foregroundStyle(BrewweryColor.mutedForeground)
+                    HStack(spacing: Metrics.tightSpacing) {
+                        Toggle(isOn: Binding(
+                            get: { updates.selectedIDs.contains(update.id) },
+                            set: { updates.setSelected($0, for: update) }
+                        )) {
+                            if update.kind == .formula { Text("Select formula \(update.name)") }
+                            else { Text("Select cask \(update.name)") }
+                        }
+                        .toggleStyle(.checkbox)
+                        .labelsHidden()
+                        .disabled(isBusy || update.pinned == true)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(update.name)
+                                .font(BrewweryFont.controlLabel)
+                                .foregroundStyle(BrewweryColor.foreground)
+                            if update.installedVersions.count > 1 {
+                                Text(update.installedVersions.joined(separator: ", "))
+                                    .font(BrewweryFont.caption)
+                                    .foregroundStyle(BrewweryColor.mutedForeground)
+                            }
                         }
                     }
                     .lineLimit(1)
@@ -193,7 +228,10 @@ struct UpdatesView: View {
             ],
             rowHeight: 64,
             maxHeight: 560,
-            onActivate: { if $0.pinned != true { request(upgrade: $0) } }
+            activatesOnRowClick: false,
+            onActivate: { row in
+                if !isBusy { updates.setSelected(!updates.selectedIDs.contains(row.id), for: row) }
+            }
         )
     }
 
@@ -208,14 +246,23 @@ struct UpdatesView: View {
         )
     }
 
-    private func confirm() async {
-        switch pending {
+    private func confirm(_ action: Pending) async {
+        switch action {
         case .upgradeOne(let reference): await brewwery.upgradePackage(reference)
+        case .upgradeSelected(let selection): await brewwery.upgradeSelected(selection)
         case .upgradeAll: await brewwery.upgradeAllPackages()
         case .metadata: await brewwery.refreshHomebrewMetadata()
         case .unpin(let name): await brewwery.setPinned(false, formula: name)
-        case nil: break
         }
-        pending = nil
+    }
+}
+
+extension ConfirmationRequest {
+    static func upgradeSelection(_ selection: UpgradeSelection) -> Self {
+        Self(title: "Upgrade selected packages?",
+             message: "Selected packages: \(selection.items.count)",
+             commands: selection.commands.map { $0.displayCommand() },
+             note: "Homebrew may also update dependencies or packages that depend on them.",
+             confirmLabel: "Upgrade selected")
     }
 }

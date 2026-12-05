@@ -9,6 +9,7 @@ struct ConfirmationRequest: Identifiable, Equatable {
     let message: LocalizedStringResource
     /// The exact command Brewwery will run, rendered monospaced. Never translated.
     let command: String?
+    let commands: [String]
     /// Extra consequence text, e.g. the dependency note on uninstall.
     let note: LocalizedStringResource?
     let confirmLabel: LocalizedStringResource
@@ -19,12 +20,14 @@ struct ConfirmationRequest: Identifiable, Equatable {
         title: LocalizedStringResource,
         message: LocalizedStringResource,
         command: String? = nil,
+        commands: [String] = [],
         note: LocalizedStringResource? = nil,
         confirmLabel: LocalizedStringResource
     ) {
         self.title = title
         self.message = message
         self.command = command
+        self.commands = commands
         self.note = note
         self.confirmLabel = confirmLabel
     }
@@ -67,6 +70,13 @@ struct ConfirmationDialogView: View {
 
                         VStack(alignment: .leading, spacing: Metrics.tightSpacing) {
                             commandSentence
+                            if !request.commands.isEmpty {
+                                ViewThatFits(in: .vertical) {
+                                    commandList
+                                    ScrollView { commandList }
+                                }
+                                .frame(maxHeight: 144, alignment: .topLeading)
+                            }
                             if let note = request.note {
                                 Text(note)
                             }
@@ -103,6 +113,18 @@ struct ConfirmationDialogView: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text(request.title))
+    }
+
+    private var commandList: some View {
+        VStack(alignment: .leading, spacing: Metrics.tightSpacing) {
+            ForEach(request.commands, id: \.self) { command in
+                Text(verbatim: command)
+                    .font(BrewweryFont.mono)
+                    .foregroundStyle(BrewweryColor.foreground)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// "Brewwery will run `brew install redis`." with the command in monospace.

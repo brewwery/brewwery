@@ -62,6 +62,7 @@ public extension BrewweryError {
             .operationCancelled: String(localized: "The Homebrew operation was cancelled."),
             .operationInProgress: String(localized: "Another Homebrew operation is already running. Wait for it to finish or cancel it first."),
             .operationTimeout: String(localized: "The Homebrew operation exceeded its safety timeout and was stopped."),
+            .operationRecoveryRequired: String(localized: "Review the previous Homebrew operation before making more changes."),
             .invalidTapName: String(localized: "Tap names must look like owner/repository."),
             .tapCommandFailed: String(localized: "Homebrew could not change this tap."),
             .brewUpdateFailed: String(localized: "Homebrew could not update its package information."),
@@ -119,6 +120,10 @@ public extension BrewweryError {
     static let operationInProgress = BrewweryError(
         code: .operationInProgress,
         message: "Another Homebrew operation is already running."
+    )
+
+    static let recoveryRequired = BrewweryError(
+        code: .operationRecoveryRequired, message: "The previous operation needs review."
     )
 
     static func unknown(_ error: any Error) -> BrewweryError {

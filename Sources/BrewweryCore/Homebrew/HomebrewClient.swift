@@ -12,11 +12,16 @@ public actor HomebrewClient {
 
     public init(
         detector: HomebrewDetector = HomebrewDetector(),
-        environment: [String: String] = HomebrewEnvironment.values()
+        environment: [String: String] = HomebrewEnvironment.values(),
+        journal: MutationJournal? = nil
     ) {
         self.detector = detector
-        self.runner = HomebrewRunner(detector: detector, environment: environment)
+        self.runner = HomebrewRunner(detector: detector, environment: environment, journal: journal)
     }
+
+    public func recovery() async -> MutationRecovery { await runner.recovery() }
+    public func finishRecording(_ id: UUID, saved: Bool) async { await runner.finishRecording(id, saved: saved) }
+    public func acknowledgeInterruption(_ id: UUID) async throws { try await runner.acknowledge(id) }
 
     // MARK: - System
 
@@ -82,10 +87,10 @@ public actor HomebrewClient {
 
     /// `brew pin` or `brew unpin` one formula.
     @discardableResult
-    public func setPinned(_ pinned: Bool, formula: String) async throws(BrewweryError) -> ProcessOutput {
+    public func setPinned(_ pinned: Bool, formula: String, historyID: UUID? = nil) async throws(BrewweryError) -> ProcessOutput {
         try await requireHomebrew()
         do {
-            return try await runner.run(pinned ? .pin(formula: formula) : .unpin(formula: formula))
+            return try await runner.run(pinned ? .pin(formula: formula) : .unpin(formula: formula), historyID: historyID)
         } catch {
             throw error.mapped(to: .brewCommandFailed, phase: pinned ? "pin" : "unpin")
         }
@@ -150,10 +155,10 @@ public actor HomebrewClient {
     /// `brew update` refreshes Homebrew's own metadata. It is never run automatically — the
     /// Updates and Settings pages both confirm first.
     @discardableResult
-    public func updateMetadata() async throws(BrewweryError) -> ProcessOutput {
+    public func updateMetadata(historyID: UUID? = nil) async throws(BrewweryError) -> ProcessOutput {
         try await requireHomebrew()
         do {
-            return try await runner.run(.update)
+            return try await runner.run(.update, historyID: historyID)
         } catch {
             throw error.code == .brewCommandFailed
                 ? BrewweryError(code: .brewUpdateFailed, message: "Homebrew metadata update failed.", raw: error.raw ?? error.message)
@@ -169,20 +174,20 @@ public actor HomebrewClient {
     }
 
     @discardableResult
-    public func addTap(_ name: String) async throws(BrewweryError) -> ProcessOutput {
+    public func addTap(_ name: String, historyID: UUID? = nil) async throws(BrewweryError) -> ProcessOutput {
         try await requireHomebrew()
         do {
-            return try await runner.run(.addTap(name: name))
+            return try await runner.run(.addTap(name: name), historyID: historyID)
         } catch {
             throw error.mappedTap(action: "add")
         }
     }
 
     @discardableResult
-    public func removeTap(_ name: String) async throws(BrewweryError) -> ProcessOutput {
+    public func removeTap(_ name: String, historyID: UUID? = nil) async throws(BrewweryError) -> ProcessOutput {
         try await requireHomebrew()
         do {
-            return try await runner.run(.removeTap(name: name))
+            return try await runner.run(.removeTap(name: name), historyID: historyID)
         } catch {
             throw error.mappedTap(action: "remove")
         }
@@ -289,13 +294,13 @@ public actor HomebrewClient {
     // MARK: - Streaming operations
 
     /// Short mutations share the same admission control as streaming operations.
-    public func bufferedMutation(_ command: HomebrewCommand) async throws(BrewweryError) -> ProcessOutput {
+    public func bufferedMutation(_ command: HomebrewCommand, historyID: UUID? = nil) async throws(BrewweryError) -> ProcessOutput {
         switch command {
-        case .update: try await updateMetadata()
-        case .addTap(let name): try await addTap(name)
-        case .removeTap(let name): try await removeTap(name)
-        case .pin(let formula): try await setPinned(true, formula: formula)
-        case .unpin(let formula): try await setPinned(false, formula: formula)
+        case .update: try await updateMetadata(historyID: historyID)
+        case .addTap(let name): try await addTap(name, historyID: historyID)
+        case .removeTap(let name): try await removeTap(name, historyID: historyID)
+        case .pin(let formula): try await setPinned(true, formula: formula, historyID: historyID)
+        case .unpin(let formula): try await setPinned(false, formula: formula, historyID: historyID)
         default: throw BrewweryError(code: .unknownError, message: "Unsupported buffered mutation.")
         }
     }
@@ -303,10 +308,10 @@ public actor HomebrewClient {
     public func stream(
         _ command: HomebrewCommand,
         kind: OperationKind,
-        id: UUID
+        id: UUID, recordHistory: Bool = false
     ) async throws(BrewweryError) -> AsyncStream<OperationEvent> {
         try await requireHomebrew()
-        return try await runner.stream(command, kind: kind, id: id)
+        return try await runner.stream(command, kind: kind, id: id, recordHistory: recordHistory)
     }
 
     @discardableResult
@@ -322,7 +327,7 @@ private extension BrewweryError {
     /// else becomes the phase's failure code.
     func mapped(to code: BrewweryErrorCode, phase: String) -> BrewweryError {
         switch self.code {
-        case .operationInProgress, .operationCancelled, .operationTimeout,
+        case .operationInProgress, .operationRecoveryRequired, .operationCancelled, .operationTimeout,
              .invalidPackageName, .invalidCaskToken, .brewJSONParseFailed, .homebrewNotFound, .packageInfoFailed:
             self
         default:
@@ -332,7 +337,7 @@ private extension BrewweryError {
 
     /// `mapTapError`.
     func mappedTap(action: String) -> BrewweryError {
-        if [.operationInProgress, .operationCancelled, .operationTimeout].contains(code) { return self }
+        if [.operationInProgress, .operationRecoveryRequired, .operationCancelled, .operationTimeout].contains(code) { return self }
         guard code != .invalidTapName, code != .homebrewNotFound else { return self }
         return BrewweryError(
             code: .tapCommandFailed,
@@ -344,7 +349,7 @@ private extension BrewweryError {
     /// `mapServiceError` — keeps the two specific recovery messages the legacy app added
     /// for a stale `brew services` and for an offline metadata host.
     func mappedService() -> BrewweryError {
-        if [.operationInProgress, .operationCancelled, .operationTimeout].contains(code) { return self }
+        if [.operationInProgress, .operationRecoveryRequired, .operationCancelled, .operationTimeout].contains(code) { return self }
         let text = (raw ?? message).lowercased()
 
         if code == .invalidServiceName || code == .homebrewNotFound { return self }

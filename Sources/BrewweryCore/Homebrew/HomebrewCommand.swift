@@ -33,6 +33,7 @@ public enum HomebrewCommand: Hashable, Sendable {
     case install(PackageReference)
     case uninstall(PackageReference)
     case upgrade(PackageReference)
+    case upgradeSelected(kind: PackageKind, names: [String])
     case upgradeAll
     case addTap(name: String)
     case removeTap(name: String)
@@ -109,6 +110,14 @@ public enum HomebrewCommand: Hashable, Sendable {
             // The legacy upgrade path allows longer identifiers than install/uninstall.
             try HomebrewIdentifier.validate(reference, maxLength: 160)
             return reference.kind == .cask ? ["upgrade", "--cask", reference.name] : ["upgrade", reference.name]
+        case .upgradeSelected(let kind, let names):
+            // Without a name even a kind-qualified upgrade means "upgrade everything".
+            guard !names.isEmpty else { throw .commandFailed("No upgrade targets selected.") }
+            var seen = Set<String>()
+            for name in names {
+                try HomebrewIdentifier.validate(PackageReference(name: name, kind: kind), maxLength: 160)
+            }
+            return ["upgrade", kind == .formula ? "--formula" : "--cask"] + names.filter { seen.insert($0).inserted }
         case .upgradeAll:
             return ["upgrade"]
         case .addTap(let name):
@@ -161,7 +170,7 @@ public enum HomebrewCommand: Hashable, Sendable {
 
     var isMutation: Bool {
         switch self {
-        case .update, .install, .uninstall, .upgrade, .upgradeAll, .addTap, .removeTap,
+        case .update, .install, .uninstall, .upgrade, .upgradeSelected, .upgradeAll, .addTap, .removeTap,
              .service, .cleanup, .bundleInstall, .pin, .unpin: true
         default: false
         }

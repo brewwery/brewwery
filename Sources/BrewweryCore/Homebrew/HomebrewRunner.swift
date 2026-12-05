@@ -21,6 +21,10 @@ public actor HomebrewRunner {
     private let environment: [String: String]
     private var activeChildren: [UUID: ChildProcess] = [:]
     private var mutationID: UUID?
+    private let journal: MutationJournal?
+    private var lease: MutationJournal.Lease?
+    private var historyReceipt: MutationJournal.Lease?
+    private var holdForHistory = false
     private let bufferedTimeout: Duration?
     private let maximumBufferedBytes: Int
 
@@ -28,12 +32,14 @@ public actor HomebrewRunner {
         detector: HomebrewDetector,
         environment: [String: String] = HomebrewEnvironment.values(),
         bufferedTimeout: Duration? = nil,
-        maximumBufferedBytes: Int = 16_000_000
+        maximumBufferedBytes: Int = 16_000_000,
+        journal: MutationJournal? = nil
     ) {
         self.detector = detector
         self.environment = environment
         self.bufferedTimeout = bufferedTimeout
         self.maximumBufferedBytes = maximumBufferedBytes
+        self.journal = journal
     }
 
     // MARK: - Buffered execution
@@ -43,8 +49,8 @@ public actor HomebrewRunner {
     /// Matches `run_brew_output`: a failed command raises `commandFailed(stderr)`, except for
     /// commands that tolerate a non-zero status (`brew doctor`).
     @discardableResult
-    public func run(_ command: HomebrewCommand) async throws(BrewweryError) -> ProcessOutput {
-        let output = try await runPermissive(command)
+    public func run(_ command: HomebrewCommand, historyID: UUID? = nil) async throws(BrewweryError) -> ProcessOutput {
+        let output = try await runPermissive(command, historyID: historyID)
         guard output.success || command.toleratesNonZeroExit else {
             throw BrewweryError.commandFailed(output.stderr)
         }
@@ -53,9 +59,9 @@ public actor HomebrewRunner {
 
     /// Runs a command and returns its output regardless of exit status
     /// (`run_brew_output_permissive`).
-    public func runPermissive(_ command: HomebrewCommand) async throws(BrewweryError) -> ProcessOutput {
+    public func runPermissive(_ command: HomebrewCommand, historyID: UUID? = nil) async throws(BrewweryError) -> ProcessOutput {
         let arguments = try command.arguments()
-        let id = UUID()
+        let id = historyID ?? UUID()
         try reserve(command, id: id)
         defer { forget(id) }
         try checkCancellation()
@@ -64,11 +70,7 @@ public actor HomebrewRunner {
 
         Log.homebrew.debug("run brew \(arguments.first ?? "", privacy: .public)")
 
-        let child = try ChildProcess.spawn(
-            executablePath: executable.path,
-            arguments: arguments,
-            environment: environment
-        )
+        let child = try spawn(command, id: id, recordHistory: historyID != nil, executable: executable, arguments: arguments)
 
         activeChildren[id] = child
         let deadline = bufferedTimeout ?? (command.isMutation ? .seconds(300) : .seconds(60))
@@ -127,7 +129,7 @@ public actor HomebrewRunner {
     public func stream(
         _ command: HomebrewCommand,
         kind: OperationKind,
-        id: UUID
+        id: UUID, recordHistory: Bool = false
     ) async throws(BrewweryError) -> AsyncStream<OperationEvent> {
         let arguments = try command.arguments()
         try reserve(command, id: id)
@@ -138,11 +140,7 @@ public actor HomebrewRunner {
         try checkCancellation()
         let displayCommand = command.displayCommand()
 
-        let child = try ChildProcess.spawn(
-            executablePath: executable.path,
-            arguments: arguments,
-            environment: environment
-        )
+        let child = try spawn(command, id: id, recordHistory: recordHistory, executable: executable, arguments: arguments)
         activeChildren[id] = child
         started = true
         Log.process.info("Operation \(id.uuidString, privacy: .public) started: \(kind.rawValue, privacy: .public)")
@@ -250,7 +248,12 @@ public actor HomebrewRunner {
     }
 
     private func forget(_ id: UUID) {
-        if mutationID == id { mutationID = nil }
+        if mutationID == id {
+            if holdForHistory { historyReceipt = lease } else { lease?.finish() }
+            lease = nil
+            holdForHistory = false
+            mutationID = nil
+        }
         activeChildren[id] = nil
         // The reason is read immediately before this call, so it can be released with it.
         terminationReasons[id] = nil
@@ -258,8 +261,42 @@ public actor HomebrewRunner {
 
     private func reserve(_ command: HomebrewCommand, id: UUID) throws(BrewweryError) {
         guard command.isMutation else { return }
-        guard mutationID == nil else { throw .operationInProgress }
+        guard mutationID == nil, historyReceipt == nil else { throw .operationInProgress }
         mutationID = id
+    }
+
+    func recovery() -> MutationRecovery {
+        guard lease == nil, historyReceipt == nil else { return .none }
+        return journal?.inspect() ?? .none
+    }
+
+    func finishRecording(_ id: UUID, saved: Bool) {
+        guard let receipt = historyReceipt, receipt.id == id else { return }
+        if saved { receipt.finish() } else { try? receipt.lock.close() } // Keep the JSON on write failure.
+        historyReceipt = nil
+    }
+
+    func acknowledge(_ id: UUID) throws {
+        try journal?.acknowledge(id)
+    }
+
+    private func spawn(_ command: HomebrewCommand, id: UUID, recordHistory: Bool, executable: URL,
+                       arguments: [String]) throws(BrewweryError) -> ChildProcess {
+        guard command.isMutation, let journal else {
+            return try ChildProcess.spawn(executablePath: executable.path, arguments: arguments, environment: environment)
+        }
+        do {
+            let (child, acquired) = try journal.start(command, id: id, executable: executable.path,
+                                                      arguments: arguments, environment: environment)
+            lease = acquired
+            holdForHistory = recordHistory
+            return child
+        } catch let error as BrewweryError {
+            throw error
+        } catch {
+            throw BrewweryError(code: .operationRecoveryRequired, message: "The local operation record could not be verified.",
+                                raw: error.localizedDescription)
+        }
     }
 
     private static let cancelledError = BrewweryError(code: .operationCancelled, message: "The Homebrew command was cancelled.")

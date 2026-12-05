@@ -53,7 +53,10 @@ public final class OperationCoordinator {
     public private(set) var progress: OperationProgress?
     /// `true` between the user confirming a cancellation and the process actually exiting.
     public private(set) var isCancelling = false
-    public private(set) var isRunning = false
+    public var isRunning: Bool { commandRunning || activeSelection != nil }
+    private var commandRunning = false
+    private var activeSelection: UUID?
+    private var selectionCancelled = false
 
     private let client: HomebrewClient
     private var dismissTask: Task<Void, Never>?
@@ -67,11 +70,22 @@ public final class OperationCoordinator {
     }
 
     /// Reserve the slot before detection or any other suspension point.
-    public func runBuffered(_ command: HomebrewCommand) async throws(BrewweryError) -> ProcessOutput {
+    public func runBuffered(_ command: HomebrewCommand, historyID: UUID? = nil) async throws(BrewweryError) -> ProcessOutput {
         guard !isRunning else { throw .operationInProgress }
-        isRunning = true
-        defer { isRunning = false }
-        return try await client.bufferedMutation(command)
+        commandRunning = true
+        defer { commandRunning = false }
+        return try await client.bufferedMutation(command, historyID: historyID)
+    }
+
+    /// Holds the same mutation slot across preflight, both package kinds and their History writes.
+    public func withUpgradeSelection(_ work: @MainActor (UUID) async -> Void) async -> Bool {
+        guard !isRunning else { return false }
+        let id = UUID()
+        activeSelection = id
+        selectionCancelled = false
+        defer { activeSelection = nil; selectionCancelled = false }
+        await work(id)
+        return true
     }
 
     /// Runs one streaming operation to completion, publishing live output as it arrives.
@@ -81,13 +95,19 @@ public final class OperationCoordinator {
     public func run(
         _ command: HomebrewCommand,
         kind: OperationKind,
-        target: String? = nil
+        target: String? = nil, historyID: UUID? = nil, selectionID: UUID? = nil
     ) async throws(BrewweryError) -> OperationOutcome {
-        guard !isRunning else { throw .operationInProgress }
-        isRunning = true
-        defer { isRunning = false; isCancelling = false }
+        guard !commandRunning, selectionID == activeSelection else { throw .operationInProgress }
+        if selectionID != nil {
+            guard case .upgradeSelected = command else { throw .operationInProgress }
+            guard !selectionCancelled, !Task.isCancelled else {
+                throw BrewweryError(code: .operationCancelled, message: "Upgrade selection cancelled.")
+            }
+        }
+        commandRunning = true
+        defer { commandRunning = false; isCancelling = false }
 
-        let id = UUID()
+        let id = historyID ?? UUID()
         let handle = OperationHandle(
             id: id,
             kind: kind,
@@ -96,12 +116,13 @@ public final class OperationCoordinator {
             timeoutSeconds: kind.timeoutSeconds
         )
 
-        let events = try await client.stream(command, kind: kind, id: id)
+        let events = try await client.stream(command, kind: kind, id: id, recordHistory: historyID != nil)
 
         let state = OperationProgress(handle: handle)
         dismissTask?.cancel()
         progress = state
         isCancelling = false
+        if selectionCancelled { await cancel() }
 
         // Keep consuming until the runner has drained and reaped the child. Cancelling the
         // caller must request process cancellation, not abandon the terminal event.
@@ -167,6 +188,7 @@ public final class OperationCoordinator {
 
     /// Asks the runner to terminate the active operation's process group.
     public func cancel() async {
+        if activeSelection != nil { selectionCancelled = true }
         guard let progress, progress.status == .running else { return }
         isCancelling = true
         let cancelled = await client.cancelOperation(progress.id)

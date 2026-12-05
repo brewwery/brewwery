@@ -175,7 +175,7 @@ public struct FakeBrew: Sendable {
     /// even a detector with no custom path resolves to the double rather than the real
     /// Homebrew on the Mac running the tests.
     public func makeClient() -> HomebrewClient {
-        HomebrewClient(detector: makeDetector())
+        HomebrewClient(detector: makeDetector(), journal: MutationJournal(directory: directory))
     }
 
     public func makeDetector() -> HomebrewDetector {

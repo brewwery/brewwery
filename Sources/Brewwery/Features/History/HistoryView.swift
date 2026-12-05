@@ -9,6 +9,7 @@ struct HistoryView: View {
         case all
         case failed
         case cancelled
+        case interrupted
         case kind(HistoryOperationKind)
 
         var label: LocalizedStringResource {
@@ -16,6 +17,7 @@ struct HistoryView: View {
             case .all: "All"
             case .failed: "Failed"
             case .cancelled: "Cancelled"
+            case .interrupted: "Interrupted"
             case .kind(let kind):
                 switch kind {
                 case .install: "Installs"
@@ -34,7 +36,7 @@ struct HistoryView: View {
     }
 
     private static let filters: [Filter] = [
-        .all, .failed, .cancelled,
+        .all, .failed, .cancelled, .interrupted,
         .kind(.install), .kind(.uninstall), .kind(.upgrade), .kind(.brewUpdate),
         .kind(.tap), .kind(.pin), .kind(.service), .kind(.cleanup), .kind(.doctor), .kind(.brewfileExport)
     ]
@@ -56,6 +58,7 @@ struct HistoryView: View {
             switch filter {
             case .failed where entry.status != .failed: return false
             case .cancelled where entry.status != .cancelled: return false
+            case .interrupted where entry.status != .interrupted: return false
             // "Brewfile" covers both exporting one and installing from one.
             case .kind(let kind) where Self.family(entry.kind) != Self.family(kind): return false
             default: break
@@ -241,7 +244,7 @@ private struct HistoryCard: View {
         switch entry.status {
         case .success: .success
         case .failed: .danger
-        case .cancelled: .warning
+        case .cancelled, .interrupted: .warning
         }
     }
 }

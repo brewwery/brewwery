@@ -23,6 +23,7 @@ final class CleanupModel {
     var canRunCleanup: Bool { (preview?.items.isEmpty == false) }
 
     func loadPreview() async {
+        preview = nil
         isPreviewing = true
         error = nil
         result = nil
@@ -41,6 +42,13 @@ final class CleanupModel {
     }
 
     func applyFailure(_ error: BrewweryError) {
+        preview = nil
         self.error = error
+    }
+
+    func takePreviewForRun() -> Bool {
+        guard canRunCleanup, !isPreviewing else { return false }
+        preview = nil
+        return true
     }
 }

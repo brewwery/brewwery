@@ -23,6 +23,7 @@ public enum HistoryStatus: String, Codable, Sendable, Hashable {
     case success
     case failed
     case cancelled
+    case interrupted
 }
 
 public struct HistoryEntry: Identifiable, Hashable, Codable, Sendable {

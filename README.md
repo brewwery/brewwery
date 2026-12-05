@@ -3,10 +3,18 @@
 Homebrew, without the terminal. A native macOS Homebrew GUI built with Swift 6, SwiftUI and
 AppKit. No Electron, Node, Rust runtime, WebView or JavaScript bridge.
 
-**1.1.1** is a reliability release: verified packaging, serialized Homebrew mutations,
-bounded process output, cancellable reads and background JSON persistence with visible
-local-storage failures.
-See [CHANGELOG](CHANGELOG.md) for the complete release history.
+**[Brewwery 1.2.0 (build 120)](https://github.com/brewwery/brewwery/releases/tag/v1.2.0)**
+is a signed, notarized universal app for macOS 14 or later. See the
+[1.2.0 release notes](docs/release-notes/v1.2.0.md) and
+[release verification](docs/QA-1.2.0.md). Earlier changes are in the
+[changelog](CHANGELOG.md).
+
+- On **Updates**, select formulae and casks and choose **Upgrade selected**. Review the
+  named commands before confirming. Pinned packages are excluded; Homebrew may still
+  update dependencies and installed dependents.
+- If Brewwery closes during a change started in 1.2.0, reopening shows whether Homebrew
+  is still running. Once it stops, refresh the affected data or preview cleanup again.
+  An unknown result is marked **Interrupted** in History, never retried or rolled back.
 
 [by Made Büro](https://github.com/madeburo) · [Website](https://www.brewwery.com) ·
 [Releases](https://github.com/brewwery/brewwery/releases) · [Documentation](https://docs.brewwery.com)
@@ -54,7 +62,7 @@ open dist/Brewwery.app
 For an isolated first-launch/restart check of that exact bundle:
 
 ```bash
-dist/Brewwery.app/Contents/MacOS/Brewwery --qa-profile clean-111 -ApplePersistenceIgnoreState YES
+dist/Brewwery.app/Contents/MacOS/Brewwery --qa-profile clean-120 -ApplePersistenceIgnoreState YES
 ```
 
 Use a new profile name for each clean-install pass. QA profiles keep Favorites/History in
@@ -224,6 +232,7 @@ to both the project license and Sparkle's bundled third-party notices.
 ## Documentation
 
 * [1.1.1 local QA](docs/QA-1.1.1.md) - verified results and remaining manual checks
+* [1.2.0 local QA](docs/QA-1.2.0.md) - packaged 1.1.1-to-1.2.0 replacement, restart and updater limits
 * [Native release checklist](docs/RELEASE-CHECKLIST.md) - packaging and publication gates
 * `docs/MIGRATION-AUDIT.md` — the Phase 0 audit of the legacy app
 * `docs/LEGACY-TO-NATIVE-MAP.md` — every legacy module and its replacement

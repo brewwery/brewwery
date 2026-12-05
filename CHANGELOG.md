@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.2.0
+
+2026-12-05, build 120. [Release and downloads](https://github.com/brewwery/brewwery/releases/tag/v1.2.0).
+See [release QA](docs/QA-1.2.0.md) for verification of the previous-version upgrade and the final artifact.
+
+- **Upgrade selected:** check individual formulae and casks on Updates and confirm the exact
+  named commands. Pinned or no-longer-outdated packages cannot slip into a confirmed run.
+  A failed or cancelled command stops the remaining batch; the refreshed list reflects any
+  partial changes. The selection is never retried automatically.
+- After Force Quit, Brewwery checks for an unfinished change started by 1.2.0 before allowing
+  further changes. A still-running command is left alone. If its result was not saved,
+  refresh the affected data or preview cleanup again, then find the operation marked
+  **Interrupted** in History. Brewwery never retries it automatically or rolls changes back.
+- Cleanup consumes its preview: running it again requires a new preview and confirmation.
+  See [interrupted operation QA](docs/QA-interrupted-operations.md) for the crash tests and limits.
+- Upgrading from 1.1.1 keeps Settings, Favorites and History in their existing locations.
+  Finish any 1.1.1 Homebrew operation before replacing the app: that version did not write
+  an interruption record.
+
 ## 1.1.1
 
 Reliability fixes after the native-app audit. No new Homebrew commands.

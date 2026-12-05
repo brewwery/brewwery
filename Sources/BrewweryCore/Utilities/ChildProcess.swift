@@ -12,6 +12,7 @@ import Foundation
 /// No shell is involved: the executable path and the argument vector are passed directly.
 final class ChildProcess: @unchecked Sendable {
     let pid: pid_t
+    let groupID: pid_t
     let standardOutput: FileHandle
     let standardError: FileHandle
 
@@ -21,8 +22,9 @@ final class ChildProcess: @unchecked Sendable {
     private var blockingWaiters: [DispatchSemaphore] = []
     private var exitSource: DispatchSourceProcess?
 
-    private init(pid: pid_t, standardOutput: FileHandle, standardError: FileHandle) {
+    private init(pid: pid_t, groupID: pid_t, standardOutput: FileHandle, standardError: FileHandle) {
         self.pid = pid
+        self.groupID = groupID
         self.standardOutput = standardOutput
         self.standardError = standardError
         installExitWatcher()
@@ -33,7 +35,9 @@ final class ChildProcess: @unchecked Sendable {
     static func spawn(
         executablePath: String,
         arguments: [String],
-        environment: [String: String]
+        environment: [String: String],
+        group: pid_t = 0,
+        input: Int32? = nil
     ) throws(BrewweryError) -> ChildProcess {
         var outputPipe: [Int32] = [0, 0]
         var errorPipe: [Int32] = [0, 0]
@@ -46,6 +50,11 @@ final class ChildProcess: @unchecked Sendable {
         var fileActions: posix_spawn_file_actions_t?
         posix_spawn_file_actions_init(&fileActions)
         defer { posix_spawn_file_actions_destroy(&fileActions) }
+        if let input {
+            posix_spawn_file_actions_adddup2(&fileActions, input, STDIN_FILENO)
+        } else if fcntl(STDIN_FILENO, F_GETFD) != -1 {
+            posix_spawn_file_actions_addinherit_np(&fileActions, STDIN_FILENO)
+        }
         // The child writes to the pipe write-ends as stdout/stderr and closes the read-ends.
         posix_spawn_file_actions_adddup2(&fileActions, outputPipe[1], STDOUT_FILENO)
         posix_spawn_file_actions_adddup2(&fileActions, errorPipe[1], STDERR_FILENO)
@@ -58,8 +67,8 @@ final class ChildProcess: @unchecked Sendable {
         posix_spawnattr_init(&attributes)
         defer { posix_spawnattr_destroy(&attributes) }
         // pgroup 0 => the child becomes the leader of a new group whose id is its own pid.
-        posix_spawnattr_setpgroup(&attributes, 0)
-        posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETPGROUP))
+        posix_spawnattr_setpgroup(&attributes, group)
+        posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_CLOEXEC_DEFAULT))
 
         let argv: [UnsafeMutablePointer<CChar>?] =
             ([executablePath] + arguments).map { strdup($0) } + [nil]
@@ -94,6 +103,7 @@ final class ChildProcess: @unchecked Sendable {
 
         return ChildProcess(
             pid: childPID,
+            groupID: group == 0 ? childPID : group,
             standardOutput: FileHandle(fileDescriptor: outputPipe[0], closeOnDealloc: true),
             standardError: FileHandle(fileDescriptor: errorPipe[0], closeOnDealloc: true)
         )
@@ -176,12 +186,12 @@ final class ChildProcess: @unchecked Sendable {
         return terminationStatus ?? -1
     }
 
-    /// Signals the child's entire process group, falling back to the child alone if the
+    /// Signals the child's process group, falling back to the child alone if the
     /// group is already gone.
     @discardableResult
     func signalGroup(_ signal: Int32) -> Bool {
         // A leader can exit while descendants still hold its output pipes open.
-        if kill(-pid, signal) == 0 { return true }
+        if kill(-groupID, signal) == 0 { return true }
         guard !hasTerminated else { return false }
         return kill(pid, signal) == 0
     }

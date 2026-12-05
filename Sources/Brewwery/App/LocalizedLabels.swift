@@ -27,6 +27,7 @@ extension HistoryStatus {
         case .success: "success"
         case .failed: "failed"
         case .cancelled: "cancelled"
+        case .interrupted: "Interrupted"
         }
     }
 }

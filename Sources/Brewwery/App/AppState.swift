@@ -155,7 +155,7 @@ final class AppState {
     func show(historyEntry entry: HistoryEntry) {
         let tone: Toast.Tone = switch entry.status {
         case .success: .success
-        case .cancelled: .info
+        case .cancelled, .interrupted: .info
         case .failed: .error
         }
         // Already translated when the entry was recorded; the command is never translated.

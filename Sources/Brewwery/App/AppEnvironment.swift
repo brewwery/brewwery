@@ -16,6 +16,8 @@ final class AppEnvironment {
     let favorites: FavoritesStore
     let operations: OperationCoordinator
     let state: AppState
+    private(set) var recovery: MutationRecovery = .none
+    private(set) var isReviewing = false
 
     let system: SystemModel
     let library: PackageLibrary
@@ -28,7 +30,7 @@ final class AppEnvironment {
     let updater: AppUpdateController
 
     init(
-        client: HomebrewClient = HomebrewClient(),
+        client: HomebrewClient = HomebrewClient(journal: MutationJournal()),
         settings: SettingsStore = SettingsStore(),
         history: HistoryStore = HistoryStore(),
         favorites: FavoritesStore = FavoritesStore(),
@@ -57,6 +59,7 @@ final class AppEnvironment {
     /// Applies the stored custom Homebrew path before the first query runs, so a user who
     /// keeps Homebrew outside the standard prefixes never sees a "not found" flash.
     func prepare() async {
+        await checkInterruption()
         let stored = settings.customHomebrewPath
         let validation = await client.detector.applyStoredCustomPath(stored.isEmpty ? nil : stored)
         if let validation, !validation.valid {
@@ -92,17 +95,19 @@ final class AppEnvironment {
         target: String?,
         successTitle: LocalizedStringResource,
         failureTitle: @escaping (BrewweryError) -> LocalizedStringResource,
-        details: ((_ stdout: String) -> String?)? = nil
+        details: ((_ stdout: String) -> String?)? = nil,
+        selectionID: UUID? = nil
     ) async -> Bool {
         let displayCommand = command.displayCommand()
+        let id = UUID()
 
         do {
-            let outcome = try await operations.run(command, kind: kind, target: target)
+            let outcome = try await operations.run(command, kind: kind, target: target, historyID: id, selectionID: selectionID)
 
             let succeeded: Bool
             switch outcome {
             case .completed(let stdout, let stderr):
-                record(
+                await recordMutation(id,
                     HistoryEntry(
                         kind: historyKind,
                         status: .success,
@@ -117,7 +122,7 @@ final class AppEnvironment {
                 succeeded = true
 
             case .failed(let error, let stdout, let stderr):
-                record(
+                await recordMutation(id,
                     HistoryEntry(
                         kind: historyKind,
                         status: error.code == .operationCancelled ? .cancelled : .failed,
@@ -134,7 +139,8 @@ final class AppEnvironment {
             // Record the result immediately; a cache refresh may itself be slow or fail.
             // Failed and cancelled operations may already have changed Homebrew.
             switch kind {
-            case .install, .uninstall, .upgrade: await invalidateAfterPackageChange()
+            case .install, .uninstall, .upgrade:
+                if selectionID == nil { await invalidateAfterPackageChange() }
             case .service: await Task { await services.refresh() }.value
             default: break
             }
@@ -159,6 +165,66 @@ final class AppEnvironment {
     func record(_ entry: HistoryEntry) {
         let stored = history.add(entry)
         state.show(historyEntry: stored)
+        if let code = entry.error?.code, [.operationInProgress, .operationRecoveryRequired].contains(code) {
+            Task { await checkInterruption() }
+        }
+    }
+
+    func checkInterruption() async {
+        let snapshot = await client.recovery()
+        // Brewwery may have been killed after History's atomic write but before unlink.
+        if case .needsReview(let entry) = snapshot, !history.hasUnsavedChanges, history.persistenceError == nil,
+           history.entries.contains(where: { $0.id == entry.id }) {
+            try? await client.acknowledgeInterruption(entry.id)
+            recovery = await client.recovery()
+        } else { recovery = snapshot }
+    }
+
+    func recordMutation(_ id: UUID, _ result: HistoryEntry) async {
+        var entry = result
+        entry.id = id
+        history.add(entry)
+        let saved = await history.flushPersistence()
+        await client.finishRecording(id, saved: saved)
+        state.show(historyEntry: entry)
+        if !saved || entry.error?.code == .operationInProgress || entry.error?.code == .operationRecoveryRequired {
+            await checkInterruption()
+        }
+    }
+
+    /// Reconcile by reading, never by replaying the saved display command. Keep the record
+    /// until both the read and the idempotent History write have succeeded.
+    func reviewInterruption() async {
+        guard case .needsReview(let entry) = recovery, !isReviewing else { return }
+        isReviewing = true
+        defer { isReviewing = false }
+        switch entry.kind {
+        case .cleanup:
+            state.select(.cleanup)
+            await cleanup.loadPreview()
+            guard cleanup.error == nil else { return }
+        case .service:
+            state.select(.services)
+            await services.refresh()
+            guard services.error == nil else { return }
+        case .tap:
+            state.select(.taps)
+            await taps.refresh()
+            guard taps.error == nil else { return }
+        default:
+            state.select(entry.kind == .upgrade || entry.kind == .brewUpdate ? .updates : .packages)
+            await invalidateAfterPackageChange()
+            guard library.formulaeError == nil, library.casksError == nil, updates.error == nil else { return }
+        }
+        if !history.entries.contains(where: { $0.id == entry.id }) {
+            history.add(HistoryEntry(id: entry.id, kind: entry.kind, status: .interrupted,
+                                     title: String(localized: "Operation interrupted; result unknown"),
+                                     command: entry.command, timestamp: entry.startedAt))
+        }
+        guard await history.flushPersistence() else { return }
+        do { try await client.acknowledgeInterruption(entry.id) }
+        catch { Log.app.notice("Could not acknowledge the interrupted operation") }
+        await checkInterruption()
     }
 
     func flushPersistence() async -> Bool {

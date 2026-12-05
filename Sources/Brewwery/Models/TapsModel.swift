@@ -36,14 +36,15 @@ final class TapsModel {
     }
 
     /// Adds or removes a tap. Returns the command output on success.
-    func perform(_ action: TapAction, name: String) async -> Result<ProcessOutput, BrewweryError> {
+    func perform(_ action: TapAction, name: String, historyID: UUID? = nil) async -> Result<ProcessOutput, BrewweryError> {
         guard !isWorking else { return .failure(.operationInProgress) }
         isWorking = true
         error = nil
         defer { isWorking = false }
 
         do {
-            let output = try await operations.runBuffered(action == .tap ? .addTap(name: name) : .removeTap(name: name))
+            let output = try await operations.runBuffered(action == .tap ? .addTap(name: name) : .removeTap(name: name),
+                                                         historyID: historyID)
             await refresh()
             return .success(output)
         } catch {

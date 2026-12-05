@@ -22,8 +22,8 @@ enum AppInfo {
     }()
     /// Used by `swift run` and tests, where the main bundle is not Brewwery's.
     /// `VersionTests` keeps it equal to `Packaging/Info.plist`.
-    static let fallbackVersion = "1.1.1"
-    static let compiledBuild = "111"
+    static let fallbackVersion = "1.2.0"
+    static let compiledBuild = "120"
     static let channel = "Stable"
 
     /// `CFBundleVersion`, read under the same rule as `version`.

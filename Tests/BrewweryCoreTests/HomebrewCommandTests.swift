@@ -85,6 +85,18 @@ final class HomebrewCommandTests: XCTestCase {
         }
     }
 
+    func testSelectedUpgradeOnlyProducesNamedKindSpecificCommands() throws {
+        XCTAssertEqual(try HomebrewCommand.upgradeSelected(kind: .formula, names: ["jq", "redis", "jq"]).arguments(),
+                       ["upgrade", "--formula", "jq", "redis"])
+        XCTAssertEqual(try HomebrewCommand.upgradeSelected(kind: .cask, names: ["redis"]).arguments(),
+                       ["upgrade", "--cask", "redis"])
+        for kind in PackageKind.allCases {
+            for names in [[], ["jq", ""], ["jq", "--greedy"]] as [[String]] {
+                XCTAssertThrowsError(try HomebrewCommand.upgradeSelected(kind: kind, names: names).arguments())
+            }
+        }
+    }
+
     func testUpgradeAllowsLongerIdentifiersThanInstall() {
         let longName = String(repeating: "a", count: 150)
         let reference = PackageReference(name: longName, kind: .formula)

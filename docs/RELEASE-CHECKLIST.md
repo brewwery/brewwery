@@ -1,9 +1,13 @@
 # Native Release Checklist
 
-## 1.1.1 scope
+## 1.2.0 scope
 
-This release fixes packaging and operation-safety findings from the native audit. It does
-not change the supported Homebrew command set or publish a website/release automatically.
+Local **1.1.1 / 111 -> 1.2.0 / 120** QA covers selected upgrades, interruption recovery,
+data preservation and a Developer ID-signed DMG downloaded and installed by Sparkle.
+The [QA report](QA-1.2.0.md) distinguishes that pre-notarization installer run
+from the final notarized app and DMG. Both final tickets, Gatekeeper and the final
+enclosure signature passed. The clean-account menu test was skipped by request;
+public delivery has not been tested. Do not promote the feed as part of local QA.
 
 ## Automated gates
 
@@ -61,7 +65,7 @@ is a build/test result, not a notarized public release.
   snapshot; atomic replacement preserves the previous valid file, not unsaved memory.
 - Persistence tests prove off-main encoding and UI heartbeat continuity under an injected
   encoding delay; they are not real-device disk latency or throughput benchmarks.
-- The mutation lock covers one Brewwery runner, not external Terminal commands or a second
-  independently launched copy. Homebrew's own locks remain the last line of coordination.
+- The mutation journal also coordinates 1.2.0 processes sharing the same profile. It does
+  not cover Terminal, 1.1.1, or a different profile. Finish earlier operations first.
 - Configured local bundles may check Sparkle feeds; headless verification does not.
 - A toolchain path fix does not certify the existing installed app or any published DMG.

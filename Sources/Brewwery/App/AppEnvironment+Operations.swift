@@ -65,6 +65,38 @@ extension AppEnvironment {
         )
     }
 
+    func upgradeSelected(_ selection: UpgradeSelection) async {
+        let admitted = await operations.withUpgradeSelection { id in
+            guard await self.updates.revalidate(selection) else {
+                self.state.show(Toast(tone: .info, title: "Selection could not be verified",
+                                      description: "Review the updated list before trying again."))
+                return
+            }
+            for command in selection.commands {
+                guard !Task.isCancelled, case .upgradeSelected(_, let names) = command else { break }
+                let target = names.joined(separator: ", ")
+                let succeeded = await self.runOperation(
+                    command, kind: .upgrade, historyKind: .upgrade, target: target,
+                    successTitle: "Upgraded \(target)",
+                    failureTitle: { error in
+                        switch error.code {
+                        case .operationCancelled: "Cancelled upgrade of \(target)"
+                        case .operationTimeout: "Upgrade timed out for \(target)"
+                        default: "Failed to upgrade \(target)"
+                        }
+                    },
+                    selectionID: id
+                )
+                if !succeeded { break }
+            }
+            // A failing command can already have upgraded some names. Read the actual state once.
+            await self.invalidateAfterPackageChange()
+        }
+        if !admitted {
+            state.show(Toast(tone: .info, title: "Another Homebrew operation is running", description: "Try again when it finishes."))
+        }
+    }
+
     func upgradeAllPackages() async {
         await runOperation(
             .upgradeAll,
@@ -85,9 +117,10 @@ extension AppEnvironment {
     /// `brew update` — refreshes Homebrew's metadata only. Never confused with upgrading
     /// installed packages.
     func refreshHomebrewMetadata() async {
-        switch await updates.updateMetadata() {
+        let id = UUID()
+        switch await updates.updateMetadata(historyID: id) {
         case .success(let output):
-            record(
+            await recordMutation(id,
                 HistoryEntry(
                     kind: .brewUpdate,
                     status: .success,
@@ -100,7 +133,7 @@ extension AppEnvironment {
             await updates.refresh()
         case .failure(let error):
             if error.code != .operationInProgress { await updates.refresh() }
-            record(
+            await recordMutation(id,
                 HistoryEntry(
                     kind: .brewUpdate,
                     status: .failed,
@@ -131,13 +164,14 @@ extension AppEnvironment {
     /// Taps run buffered rather than streamed, exactly as in 0.9.7 — `brew tap` is quick and
     /// produces little output.
     func performTapAction(_ action: TapAction, name: String) async {
+        let id = UUID()
         let command = action == .tap
             ? HomebrewCommand.addTap(name: name)
             : HomebrewCommand.removeTap(name: name)
 
-        switch await taps.perform(action, name: name) {
+        switch await taps.perform(action, name: name, historyID: id) {
         case .success(let output):
-            record(
+            await recordMutation(id,
                 HistoryEntry(
                     kind: .tap,
                     status: .success,
@@ -149,7 +183,7 @@ extension AppEnvironment {
                 )
             )
         case .failure(let error):
-            record(
+            await recordMutation(id,
                 HistoryEntry(
                     kind: .tap,
                     status: .failed,
@@ -166,8 +200,10 @@ extension AppEnvironment {
     // MARK: - Cleanup
 
     func runCleanup() async {
+        guard cleanup.takePreviewForRun() else { return }
+        let id = UUID()
         do {
-            let outcome = try await operations.run(.cleanup, kind: .cleanup)
+            let outcome = try await operations.run(.cleanup, kind: .cleanup, historyID: id)
 
             switch outcome {
             case .completed(let stdout, let stderr):
@@ -179,7 +215,7 @@ extension AppEnvironment {
                     stderr: stderr.nilIfBlank
                 )
                 cleanup.applyResult(result)
-                record(
+                await recordMutation(id,
                     HistoryEntry(
                         kind: .cleanup,
                         status: .success,
@@ -204,7 +240,7 @@ extension AppEnvironment {
                 case .operationTimeout: String(localized: "Cleanup timed out")
                 default: String(localized: "Cleanup failed")
                 }
-                record(
+                await recordMutation(id,
                     HistoryEntry(
                         kind: .cleanup,
                         status: error.code == .operationCancelled ? .cancelled : .failed,
@@ -251,10 +287,11 @@ extension AppEnvironment {
             return
         }
         let command = pinned ? HomebrewCommand.pin(formula: formula) : HomebrewCommand.unpin(formula: formula)
+        let id = UUID()
 
         do {
-            let output = try await operations.runBuffered(command)
-            record(
+            let output = try await operations.runBuffered(command, historyID: id)
+            await recordMutation(id,
                 HistoryEntry(
                     kind: .pin,
                     status: .success,
@@ -266,7 +303,7 @@ extension AppEnvironment {
                 )
             )
         } catch {
-            record(
+            await recordMutation(id,
                 HistoryEntry(
                     kind: .pin,
                     status: .failed,

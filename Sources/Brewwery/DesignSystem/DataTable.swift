@@ -41,6 +41,8 @@ struct BrewweryTable<Item: Identifiable & Hashable>: View {
     let columns: [TableColumnSpec<Item>]
     var rowHeight: CGFloat = Metrics.virtualizedRowHeight
     var maxHeight: CGFloat?
+    /// Tables with native checkboxes let the control handle clicks; keyboard activation still works.
+    var activatesOnRowClick = true
     var onActivate: (Item) -> Void
 
     @State private var selection: Item.ID?
@@ -119,7 +121,7 @@ struct BrewweryTable<Item: Identifiable & Hashable>: View {
         .contentShape(Rectangle())
         .onTapGesture {
             selection = item.id
-            onActivate(item)
+            if activatesOnRowClick { onActivate(item) }
         }
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
     }
