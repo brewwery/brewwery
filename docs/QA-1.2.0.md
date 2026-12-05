@@ -108,3 +108,21 @@ The menu-driven update and relaunch on a fresh macOS account were **skipped by
 request**. Neither the prior CLI run nor this cryptographic check is an end-to-end
 runtime test of the final DMG. No public delivery, Intel/macOS 14 runtime, clean-Mac
 Gatekeeper run or live Homebrew mutations were tested in this pass.
+
+## Public delivery and update discovery (December 5, 2026)
+
+- The [GitHub release](https://github.com/brewwery/brewwery/releases/tag/v1.2.0)
+  and the [website download](https://www.brewwery.com/download/brewwery.dmg)
+  both served the notarized DMG over unauthenticated HTTPS. Each download was
+  7,071,980 bytes and matched the final SHA-256 above, byte for byte.
+- The [website changelog](https://www.brewwery.com/changelog) and
+  [documentation](https://docs.brewwery.com/changelog) were live on 1.2.0 while
+  the public feed still advertised 1.1.1. Only then was the
+  [stable appcast](https://www.brewwery.com/appcast.xml) switched to build 120.
+  Its enclosure was downloaded again and verified against its length and EdDSA
+  signature. The public key matched the one in the original 1.1.1 DMG.
+- A temporary copy of the published 1.1.1 (build 111), with an isolated defaults
+  domain, was probed using the same Sparkle framework as the shipped app. No
+  custom feed URL was supplied. Sparkle returned `Update available!` (exit 0);
+  the test copy remained on build 111. This verified discovery, not installation
+  or relaunch through the app menu.
