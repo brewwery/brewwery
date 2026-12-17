@@ -1,4 +1,4 @@
-# Brewwery 1.3.0: local QA
+# Brewwery 1.3.0: release QA
 
 December 17, 2026. Notarized build 130, Stable. Local checks preceded publication.
 Test host: Apple Silicon, macOS 27.2.1, Xcode 27.3. Baseline: the archived
@@ -112,11 +112,32 @@ not Sparkle, and is not a clean macOS account test.
    drawer. Adding a favorite immediately updated the star and Favorites list. The
    record persisted after normal quit and an English restart using the test brew.
 
+## Public delivery and update discovery (December 17, 2026)
+
+- [Native CI](https://github.com/brewwery/brewwery/actions/runs/50020558872)
+  passed all 261 tests, the appcast checks and universal packaging for tag
+  `v1.3.0` (`8d38657`). A previous run missed a timer threshold. The revised
+  test waits for six main-actor responses during encoding instead of counting
+  timer ticks. Only the test and its checklist changed, not the signed product.
+- Downloaded the DMG and checksum from the [public release](https://github.com/brewwery/brewwery/releases/tag/v1.3.0)
+  without authentication. Both matched the local originals byte for byte. The
+  [website mirror](https://www.brewwery.com/download/brewwery.dmg) and the Download
+  button served the same 7,368,551 bytes and SHA-256 as above.
+- Site `c04ff1a` and docs `9514831` shipped on Next.js 16.5.2. Verified both public
+  changelogs, the upgrade guide, the Pagefind script and localized Donate links
+  while the feed still advertised build 120. No payment was made.
+- Only then did site `73cae29` publish the [stable feed](https://www.brewwery.com/appcast.xml).
+  The public XML matched the staged feed. Downloaded its enclosure again and verified
+  its URL, build, minimum OS, size, SHA-256 and EdDSA signature. The 1.2.0 and
+  1.3.0 apps carry the same public key.
+- Sparkle CLI `--probe` on a temporary copy of build 120 with isolated defaults,
+  the original Sparkle framework and no URL override changed from `No new update available!`
+  to `Update available!`. This was discovery only: the test copy stayed at 120.
+  The full install and relaunch test above used the same image via a local feed.
+
 ## Remaining scope
 
-This was a local Sparkle CLI installation, not a menu-driven update on a fresh macOS
-account or a test of public delivery. See the [release checklist](RELEASE-CHECKLIST.md)
-for Intel and macOS 14 hardware coverage, VoiceOver, external PayPal handoff and
-mutating operations in a disposable Homebrew installation. Run CI on the release
-revision and verify the public GitHub DMG against the final hash before promoting
-the site, docs and finally the appcast.
+No menu-driven update on a fresh macOS account was tested. See the
+[release checklist](RELEASE-CHECKLIST.md) for Intel and macOS 14 hardware coverage,
+VoiceOver, external PayPal handoff and mutating operations in a disposable
+Homebrew installation.

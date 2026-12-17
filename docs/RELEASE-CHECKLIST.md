@@ -4,10 +4,9 @@
 
 Local **1.2.0 / 120 -> 1.3.0 / 130** QA passed with the final notarized DMG.
 Sparkle CLI downloaded and installed it from a loopback feed, relaunched the test
-app and preserved the QA profile. This did not exercise the app menu or public
-delivery. See [local QA](QA-1.3.0.md) and [release notes](release-notes/v1.3.0.md).
-Keep the [1.2.0 release](QA-1.2.0.md) and its feed available until the public
-1.3.0 download matches the final DMG checksum.
+app and preserved the QA profile. Public download verification and discovery from
+1.2.0 passed separately. See [release QA](QA-1.3.0.md) and
+[release notes](release-notes/v1.3.0.md).
 
 ## Automated gates
 

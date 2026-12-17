@@ -240,7 +240,7 @@ to both the project license and Sparkle's bundled third-party notices.
 
 ## Documentation
 
-* [1.3.0 local QA](docs/QA-1.3.0.md) - installation safety, partial upgrades and remaining release checks
+* [1.3.0 release QA](docs/QA-1.3.0.md) - installation safety, partial upgrades, public downloads and Sparkle discovery
 * [1.1.1 local QA](docs/QA-1.1.1.md) - verified results and remaining manual checks
 * [1.2.0 local QA](docs/QA-1.2.0.md) - packaged 1.1.1-to-1.2.0 replacement, restart and updater limits
 * [Native release checklist](docs/RELEASE-CHECKLIST.md) - packaging and publication gates
