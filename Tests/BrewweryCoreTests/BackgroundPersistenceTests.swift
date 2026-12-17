@@ -62,19 +62,9 @@ final class BackgroundPersistenceTests: XCTestCase {
 
     func testLargeEncodingRunsOffMainAndAllowsUIHeartbeats() async throws {
         let file = JSONFileStore<SlowPayload>(fileName: "large.json", directory: directory)
-        var heartbeats = 0
-        let ticker = Task {
-            while !Task.isCancelled {
-                heartbeats += 1
-                try? await Task.sleep(for: .milliseconds(10))
-            }
-        }
-        defer { ticker.cancel() }
         let payload = SlowPayload(text: String(repeating: "x", count: 8_000_000))
         try await file.save(payload)
-        XCTAssertGreaterThan(heartbeats, 5)
         XCTAssertEqual(try file.load()?.text.count, 8_000_000)
-        print("Background JSON encoding: \(heartbeats) UI heartbeats during the write")
     }
 
     func testRapidFavoriteChangesAndClearPersistTheNewestState() async {
@@ -138,8 +128,20 @@ private struct SlowPayload: Codable, Sendable {
     let text: String
 
     func encode(to encoder: any Encoder) throws {
-        XCTAssertFalse(Thread.isMainThread, "JSON encoding must not block the UI thread")
-        Thread.sleep(forTimeInterval: 0.15)
+        // Exercise the UI while encoding is in progress, independent of CI timer coalescing.
+        if Thread.isMainThread {
+            XCTFail("JSON encoding must not block the UI thread")
+        } else {
+            let deadline = DispatchTime.now() + .seconds(5)
+            let heartbeat = DispatchSemaphore(value: 0)
+            for _ in 0..<6 {
+                Task { @MainActor in heartbeat.signal() }
+                guard heartbeat.wait(timeout: deadline) == .success else {
+                    XCTFail("The main actor did not respond during JSON encoding")
+                    break
+                }
+            }
+        }
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(text, forKey: .text)
     }

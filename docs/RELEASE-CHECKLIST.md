@@ -66,8 +66,8 @@ is a build/test result, not a notarized public release.
   Pending changes are coalesced and normal quit waits for completion. Initial JSON reads and
   explicit History export remain synchronous. Power loss/force-quit can lose an unwritten
   snapshot; atomic replacement preserves the previous valid file, not unsaved memory.
-- Persistence tests prove off-main encoding and UI heartbeat continuity under an injected
-  encoding delay; they are not real-device disk latency or throughput benchmarks.
+- Persistence tests require six main-actor responses during off-main encoding;
+  they are not real-device disk latency or throughput benchmarks.
 - The mutation journal also coordinates 1.2.0 processes sharing the same profile. It does
   not cover Terminal, 1.1.1, or a different profile. Finish earlier operations first.
 - Configured local bundles may check Sparkle feeds; headless verification does not.
