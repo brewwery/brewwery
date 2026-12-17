@@ -10,6 +10,8 @@ public final class OperationProgress {
     public let command: String
     public let target: String?
     public let timeoutSeconds: Int
+    let selectionID: UUID?
+    public internal(set) var selectedUpgradeResults: [SelectedUpgradeResult]?
 
     public internal(set) var status: OperationStatus = .running
     public internal(set) var stdout: String = ""
@@ -18,7 +20,8 @@ public final class OperationProgress {
     public internal(set) var lines: [OperationLine] = []
     public internal(set) var error: BrewweryError?
 
-    init(handle: OperationHandle) {
+    init(handle: OperationHandle, selectionID: UUID? = nil) {
+        self.selectionID = selectionID
         self.id = handle.id
         self.kind = handle.kind
         self.command = handle.command
@@ -56,6 +59,7 @@ public final class OperationCoordinator {
     public var isRunning: Bool { commandRunning || activeSelection != nil }
     private var commandRunning = false
     private var activeSelection: UUID?
+    private var startedSelectionKinds = Set<PackageKind>()
     private var selectionCancelled = false
 
     private let client: HomebrewClient
@@ -70,6 +74,14 @@ public final class OperationCoordinator {
     }
 
     /// Reserve the slot before detection or any other suspension point.
+    public func withPathChange(_ work: @MainActor () async -> Void) async -> Bool {
+        guard !isRunning else { return false }
+        commandRunning = true
+        defer { commandRunning = false }
+        await work()
+        return true
+    }
+
     public func runBuffered(_ command: HomebrewCommand, historyID: UUID? = nil) async throws(BrewweryError) -> ProcessOutput {
         guard !isRunning else { throw .operationInProgress }
         commandRunning = true
@@ -83,9 +95,17 @@ public final class OperationCoordinator {
         let id = UUID()
         activeSelection = id
         selectionCancelled = false
-        defer { activeSelection = nil; selectionCancelled = false }
+        defer { activeSelection = nil; selectionCancelled = false; startedSelectionKinds.removeAll() }
         await work(id)
         return true
+    }
+
+    /// Only the batch's current panel may receive its result, using the inventory read after it stopped.
+    public func finishUpgradeSelection(_ id: UUID, items: [OutdatedPackage], formulae: [Formula]?, casks: [Cask]?) {
+        guard activeSelection == id, let progress, progress.selectionID == id else { return }
+        progress.selectedUpgradeResults = SelectedUpgradeResult.reconcile(
+            items, startedKinds: startedSelectionKinds, formulae: formulae, casks: casks
+        )
     }
 
     /// Runs one streaming operation to completion, publishing live output as it arrives.
@@ -95,17 +115,17 @@ public final class OperationCoordinator {
     public func run(
         _ command: HomebrewCommand,
         kind: OperationKind,
-        target: String? = nil, historyID: UUID? = nil, selectionID: UUID? = nil
+        target: String? = nil, historyID: UUID? = nil, selectionID: UUID? = nil,
+        preflight: (@MainActor () async -> Bool)? = nil
     ) async throws(BrewweryError) -> OperationOutcome {
         guard !commandRunning, selectionID == activeSelection else { throw .operationInProgress }
         if selectionID != nil {
             guard case .upgradeSelected = command else { throw .operationInProgress }
-            guard !selectionCancelled, !Task.isCancelled else {
-                throw BrewweryError(code: .operationCancelled, message: "Upgrade selection cancelled.")
-            }
         }
         commandRunning = true
         defer { commandRunning = false; isCancelling = false }
+        // Recheck the approved plan while the mutation slot is reserved.
+        if let preflight, !(await preflight()) { throw .brewfileChanged }
 
         let id = historyID ?? UUID()
         let handle = OperationHandle(
@@ -116,9 +136,26 @@ public final class OperationCoordinator {
             timeoutSeconds: kind.timeoutSeconds
         )
 
-        let events = try await client.stream(command, kind: kind, id: id, recordHistory: historyID != nil)
-
-        let state = OperationProgress(handle: handle)
+        let state = OperationProgress(handle: handle, selectionID: selectionID)
+        let events: AsyncStream<OperationEvent>
+        do throws(BrewweryError) {
+            if selectionID != nil, selectionCancelled || Task.isCancelled {
+                throw BrewweryError(code: .operationCancelled, message: "Upgrade selection cancelled.")
+            }
+            events = try await client.stream(command, kind: kind, id: id, recordHistory: historyID != nil)
+        } catch {
+            // A selection still has a result when a group could not even be launched.
+            if selectionID != nil {
+                dismissTask?.cancel()
+                state.status = error.code == .operationCancelled ? .cancelled : .failed
+                state.error = error
+                progress = state
+            }
+            throw error
+        }
+        if selectionID != nil, case .upgradeSelected(let packageKind, _) = command {
+            startedSelectionKinds.insert(packageKind)
+        }
         dismissTask?.cancel()
         progress = state
         isCancelling = false
@@ -132,7 +169,7 @@ public final class OperationCoordinator {
         } onCancel: {
             Task { await self.cancel() }
         }
-        if case .completed = outcome { scheduleDismissal(of: state.id) }
+        if case .completed = outcome, selectionID == nil { scheduleDismissal(of: state.id) }
         return outcome
     }
 

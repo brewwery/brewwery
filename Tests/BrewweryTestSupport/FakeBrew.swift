@@ -28,6 +28,10 @@ public struct FakeBrew: Sendable {
         #!/bin/sh
         \(overrides)
         case "$1" in
+          --prefix)
+            /usr/bin/dirname "$0"
+            exit 0
+            ;;
           --version)
             echo "Homebrew 4.5.0-test"
             echo "Homebrew/homebrew-core (git revision test)"

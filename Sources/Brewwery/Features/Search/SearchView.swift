@@ -6,16 +6,12 @@ struct SearchView: View {
     @Environment(AppEnvironment.self) private var brewwery
 
     @State private var search: SearchModel?
-    @State private var info: PackageInfoModel?
+    private var info: PackageInfoModel? { search?.details }
     @State private var confirmation: ConfirmationRequest?
     @State private var pending: (action: OperationKind, reference: PackageReference)?
 
-    private var visibleError: BrewweryError? {
-        search?.error ?? info?.error
-    }
-
     var body: some View {
-        VStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
+        PageScrollView {
             PageHeader(
                 title: "Search",
                 subtitle: "Discover Homebrew formulae and casks, inspect details, then install safely."
@@ -25,7 +21,6 @@ struct SearchView: View {
         }
         .onAppear {
             if search == nil { search = SearchModel(client: brewwery.client) }
-            if info == nil { info = PackageInfoModel(client: brewwery.client) }
             search?.search(brewwery.state.searchQuery)
         }
         .onChange(of: brewwery.state.searchQuery) { _, query in
@@ -46,7 +41,7 @@ struct SearchView: View {
                 StatePanel(title: "Use Latin characters to search Homebrew packages") {
                     Text("Homebrew package search supports letters, numbers, @, -, _, ., and +.")
                 }
-            } else if let error = visibleError {
+            } else if let error = search.error {
                 if error.code == .homebrewNotFound {
                     HomebrewNotFoundPanel()
                 } else {
@@ -64,7 +59,18 @@ struct SearchView: View {
 
             OperationProgressPanel()
 
-            if !search.isSearching, !search.hasInvalidQuery, visibleError == nil, !search.results.isEmpty {
+            if !search.isSearching, !search.hasInvalidQuery, search.error == nil, !search.results.isEmpty {
+                if let error = info?.error, let reference = info?.reference {
+                    HStack {
+                        VStack(alignment: .leading) {
+                            Text("Failed to load details for \(reference.name)")
+                            ErrorDescriptionView(error: error)
+                        }
+                        Spacer()
+                        Button("Retry") { open(PackageSearchResult(name: reference.name, kind: reference.kind)) }
+                            .brewweryButton(.secondary)
+                    }
+                }
                 table(for: search.results)
             }
         }
@@ -137,10 +143,12 @@ struct SearchView: View {
     }
 
     private func open(_ result: PackageSearchResult) {
+        guard let info else { return }
         Task {
             let reference = PackageReference(name: result.name, kind: result.kind)
-            await info?.load(reference)
-            info?.loadDependents(for: info?.info?.installed == true ? reference : nil)
+            await info.load(reference)
+            guard info.reference == reference else { return }
+            info.loadDependents(for: info.info?.installed == true ? reference : nil)
         }
     }
 
@@ -156,7 +164,7 @@ struct SearchView: View {
         case .uninstall: await brewwery.uninstallPackage(pending.reference)
         default: break
         }
-        await info?.load(pending.reference)
+        if info?.reference == pending.reference { await info?.load(pending.reference) }
         self.pending = nil
     }
 }

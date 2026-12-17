@@ -11,6 +11,7 @@ import SwiftUI
 @MainActor
 @Observable
 final class SearchModel {
+    let details: PackageInfoModel
     private(set) var results: [PackageSearchResult] = []
     private(set) var isSearching = false
     private(set) var error: BrewweryError?
@@ -26,9 +27,11 @@ final class SearchModel {
 
     init(client: HomebrewClient) {
         self.client = client
+        details = PackageInfoModel(client: client)
     }
 
     func search(_ rawQuery: String) {
+        details.clear()
         let query = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         searchTask?.cancel()
 
@@ -75,6 +78,7 @@ final class SearchModel {
     }
 
     func clear() {
+        details.clear()
         searchTask?.cancel()
         results = []
         error = nil
@@ -88,6 +92,7 @@ final class SearchModel {
 @MainActor
 @Observable
 final class PackageInfoModel {
+    private(set) var reference: PackageReference?
     private(set) var info: PackageInfo?
     private(set) var isLoading = false
     private(set) var error: BrewweryError?
@@ -106,6 +111,7 @@ final class PackageInfoModel {
     func load(_ reference: PackageReference) async {
         let id = UUID()
         requestID = id
+        self.reference = reference
         isLoading = true
         info = nil
         error = nil
@@ -150,6 +156,7 @@ final class PackageInfoModel {
 
     func clear() {
         requestID = UUID()
+        reference = nil
         dependentsTask?.cancel()
         isLoading = false
         dependentsError = nil

@@ -37,8 +37,10 @@ struct QALaunch {
         }
         defaults.register(defaults: [SettingsStore.Key.automaticallyCheckForUpdates: false,
                                      SettingsStore.Key.showDockBadge: false])
-        return AppEnvironment(client: HomebrewClient(journal: MutationJournal(directory: directory)),
-                              settings: SettingsStore(defaults: defaults),
+        let settings = SettingsStore(defaults: defaults)
+        let client = HomebrewClient(detector: HomebrewDetector(customPath: settings.customHomebrewPath),
+                                    journal: MutationJournal(directory: directory))
+        return AppEnvironment(client: client, settings: settings,
                               history: HistoryStore(directory: directory),
                               favorites: FavoritesStore(directory: directory),
                               updateDriver: nil)

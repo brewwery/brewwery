@@ -66,18 +66,29 @@ extension AppEnvironment {
     }
 
     func upgradeSelected(_ selection: UpgradeSelection) async {
+        await HomebrewInstallation.$expected.withValue(selection.installation) {
+            await runSelection(selection)
+        }
+    }
+
+    private func runSelection(_ selection: UpgradeSelection) async {
         let admitted = await operations.withUpgradeSelection { id in
             guard await self.updates.revalidate(selection) else {
                 self.state.show(Toast(tone: .info, title: "Selection could not be verified",
                                       description: "Review the updated list before trying again."))
                 return
             }
+            var receipts: [PackageKind: UUID] = [:]
+            var lastReceipt: UUID?
             for command in selection.commands {
-                guard !Task.isCancelled, case .upgradeSelected(_, let names) = command else { break }
+                guard !Task.isCancelled, case .upgradeSelected(let kind, let names) = command else { break }
                 let target = names.joined(separator: ", ")
+                let receipt = UUID()
+                receipts[kind] = receipt
+                lastReceipt = receipt
                 let succeeded = await self.runOperation(
                     command, kind: .upgrade, historyKind: .upgrade, target: target,
-                    successTitle: "Upgraded \(target)",
+                    successTitle: "Upgrade command completed for \(target)",
                     failureTitle: { error in
                         switch error.code {
                         case .operationCancelled: "Cancelled upgrade of \(target)"
@@ -85,12 +96,18 @@ extension AppEnvironment {
                         default: "Failed to upgrade \(target)"
                         }
                     },
-                    selectionID: id
+                    historyID: receipt, selectionID: id
                 )
                 if !succeeded { break }
             }
             // A failing command can already have upgraded some names. Read the actual state once.
-            await self.invalidateAfterPackageChange()
+            let inventory = await self.invalidateAfterPackageChange()
+            self.operations.finishUpgradeSelection(id, items: selection.items,
+                                                  formulae: inventory.formulae, casks: inventory.casks)
+            if let lastReceipt, let results = self.operations.progress?.selectedUpgradeResults {
+                self.history.recordUpgradeResults(results, commands: receipts, last: lastReceipt)
+                _ = await self.history.flushPersistence()
+            }
         }
         if !admitted {
             state.show(Toast(tone: .info, title: "Another Homebrew operation is running", description: "Try again when it finishes."))
@@ -117,6 +134,9 @@ extension AppEnvironment {
     /// `brew update` — refreshes Homebrew's metadata only. Never confused with upgrading
     /// installed packages.
     func refreshHomebrewMetadata() async {
+        guard homebrewCheckPhase == nil else { return }
+        homebrewCheckPhase = .updatingMetadata
+        defer { homebrewCheckPhase = nil }
         let id = UUID()
         switch await updates.updateMetadata(historyID: id) {
         case .success(let output):
@@ -130,9 +150,13 @@ extension AppEnvironment {
                     stderr: output.stderr.nilIfBlank
                 )
             )
+            homebrewCheckPhase = .readingPackages
             await updates.refresh()
         case .failure(let error):
-            if error.code != .operationInProgress { await updates.refresh() }
+            if error.code != .operationInProgress {
+                homebrewCheckPhase = .readingPackages
+                await updates.refresh()
+            }
             await recordMutation(id,
                 HistoryEntry(
                     kind: .brewUpdate,
@@ -199,8 +223,14 @@ extension AppEnvironment {
 
     // MARK: - Cleanup
 
-    func runCleanup() async {
-        guard cleanup.takePreviewForRun() else { return }
+    func runCleanup(previewID: UUID? = nil) async {
+        guard let source = cleanup.takePreviewForRun(previewID ?? cleanup.previewID) else { return }
+        await HomebrewInstallation.$expected.withValue(source) {
+            await runConfirmedCleanup()
+        }
+    }
+
+    private func runConfirmedCleanup() async {
         let id = UUID()
         do {
             let outcome = try await operations.run(.cleanup, kind: .cleanup, historyID: id)
@@ -323,17 +353,22 @@ extension AppEnvironment {
 
     /// Compares the open Brewfile with this Mac.
     func checkBrewfile() async {
-        if library.formulae.isEmpty, library.casks.isEmpty { await library.loadAll() }
-        await brewfile.check(formulae: library.formulae, casks: library.casks)
+        await brewfile.check()
     }
 
     /// Installs what the open Brewfile lists and this Mac lacks, as one streaming operation.
     ///
     /// Homebrew never sees the user's file: Brewwery writes the missing items, one validated
     /// name per line, to its own list and installs from that. Nothing is upgraded.
-    func installMissingFromBrewfile() async {
-        guard let plan = brewfile.plan, !plan.missing.isEmpty else { return }
+    func installMissingFromBrewfile(_ confirmed: BrewfileModel.Comparison) async {
+        guard brewfile.comparison == confirmed, !confirmed.plan.missing.isEmpty, !brewfile.isWorking else { return }
+        await HomebrewInstallation.$expected.withValue(confirmed.installation) {
+            await installVerifiedBrewfile(confirmed)
+        }
+    }
 
+    private func installVerifiedBrewfile(_ confirmed: BrewfileModel.Comparison) async {
+        let plan = confirmed.plan
         let path: String
         do {
             path = try plan.writeInstallFile()
@@ -344,7 +379,7 @@ extension AppEnvironment {
         defer { try? FileManager.default.removeItem(atPath: path) }
 
         let count = plan.missing.count
-        let succeeded = await runOperation(
+        await runOperation(
             .bundleInstall(path: path),
             kind: .bundle,
             historyKind: .brewfileInstall,
@@ -357,14 +392,18 @@ extension AppEnvironment {
                 case .operationTimeout: "Brewfile install timed out"
                 default: "Brewfile install failed"
                 }
+            },
+            preflight: {
+                guard self.brewfile.comparison == confirmed, !self.brewfile.isWorking else { return false }
+                return await self.brewfile.check() == confirmed && !self.brewfile.isWorking
             }
         )
 
-        // Even a failed run may have installed some of the list, so re-read either way.
+        // A refused preflight already presented the new plan or the read error.
+        guard brewfile.comparison == confirmed else { return }
         await invalidateAfterPackageChange()
         if plan.missing.contains(where: { $0.kind == .tap }) { await taps.refresh() }
-        await checkBrewfile()
-        _ = succeeded
+        if brewfile.document == confirmed.document { await checkBrewfile() }
     }
 }
 

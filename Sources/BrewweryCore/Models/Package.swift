@@ -12,6 +12,8 @@ public struct Formula: Identifiable, Hashable, Codable, Sendable {
     public var fullName: String?
     public var description: String?
     public var installedVersion: String?
+    /// All versions explicitly reported as installed, not the upstream version.
+    public var installedVersions: [String]?
     public var homepage: String?
     public var dependencies: [String]?
     public var installedOnRequest: Bool?
@@ -23,6 +25,7 @@ public struct Formula: Identifiable, Hashable, Codable, Sendable {
         fullName: String? = nil,
         description: String? = nil,
         installedVersion: String? = nil,
+        installedVersions: [String]? = nil,
         homepage: String? = nil,
         dependencies: [String]? = nil,
         installedOnRequest: Bool? = nil
@@ -31,6 +34,7 @@ public struct Formula: Identifiable, Hashable, Codable, Sendable {
         self.fullName = fullName
         self.description = description
         self.installedVersion = installedVersion
+        self.installedVersions = installedVersions
         self.homepage = homepage
         self.dependencies = dependencies
         self.installedOnRequest = installedOnRequest
@@ -44,6 +48,8 @@ public struct Cask: Identifiable, Hashable, Codable, Sendable {
     public var name: [String]?
     public var description: String?
     public var installedVersion: String?
+    /// The display version may fall back to metadata. Only these versions are inventory evidence.
+    public var installedVersions: [String]?
     public var homepage: String?
 
     public var id: String { token }
@@ -55,12 +61,14 @@ public struct Cask: Identifiable, Hashable, Codable, Sendable {
         name: [String]? = nil,
         description: String? = nil,
         installedVersion: String? = nil,
+        installedVersions: [String]? = nil,
         homepage: String? = nil
     ) {
         self.token = token
         self.name = name
         self.description = description
         self.installedVersion = installedVersion
+        self.installedVersions = installedVersions
         self.homepage = homepage
     }
 }

@@ -34,6 +34,16 @@ public final class HistoryStore {
         return compacted
     }
 
+    /// Enrich the durable command receipts without reinserting cleared or evicted history.
+    public func recordUpgradeResults(_ results: [SelectedUpgradeResult], commands: [PackageKind: UUID], last: UUID) {
+        let groups = Dictionary(grouping: results) { commands[$0.package.kind] ?? last }
+        for (id, rows) in groups {
+            guard let index = entries.firstIndex(where: { $0.id == id && $0.kind == .upgrade }) else { continue }
+            entries[index].selectedUpgradeResults = rows
+        }
+        persist()
+    }
+
     public func clear() {
         entries = []
         persist()

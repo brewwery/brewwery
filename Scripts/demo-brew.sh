@@ -7,6 +7,9 @@
 # every mutating subcommand just prints what Homebrew would.
 #
 case "$1" in
+  --prefix)
+    echo "/opt/homebrew"
+    ;;
   --version)
     echo "Homebrew 7.0.1"
     ;;

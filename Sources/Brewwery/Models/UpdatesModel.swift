@@ -5,8 +5,10 @@ import SwiftUI
 struct UpgradeSelection: Equatable {
     let items: [OutdatedPackage]
     let commands: [HomebrewCommand]
+    let installation: HomebrewInstallation
 
-    fileprivate init?(_ rows: [OutdatedPackage]) {
+    fileprivate init?(_ rows: [OutdatedPackage], installation: HomebrewInstallation) {
+        self.installation = installation
         var seen = Set<OutdatedPackage.ID>()
         items = rows.filter { seen.insert($0.id).inserted }
         guard !items.isEmpty, items.allSatisfy({ $0.pinned != true }) else { return nil }
@@ -33,6 +35,7 @@ final class UpdatesModel {
     private(set) var lastChecked: Date?
     private(set) var selectedIDs = Set<OutdatedPackage.ID>()
     private var refreshGeneration = 0
+    private var installation: HomebrewInstallation?
 
     private let client: HomebrewClient
     private let operations: OperationCoordinator
@@ -47,10 +50,11 @@ final class UpdatesModel {
     ///
     /// Pinned formulae are left out: pinning says "leave this alone", and a badge that
     /// counts them could never reach zero.
-    var count: Int { updates.count { $0.pinned != true } }
+    var availableUpdates: some Collection<OutdatedPackage> { updates.lazy.filter { $0.pinned != true } }
+    var count: Int { availableUpdates.count }
     var pinnedCount: Int { updates.count { $0.pinned == true } }
-    var formulaeCount: Int { updates.count { $0.kind == .formula } }
-    var casksCount: Int { updates.count { $0.kind == .cask } }
+    var formulaeCount: Int { availableUpdates.count { $0.kind == .formula } }
+    var casksCount: Int { availableUpdates.count { $0.kind == .cask } }
 
     func setSelected(_ selected: Bool, for row: OutdatedPackage) {
         guard !operations.isRunning else { return }
@@ -64,14 +68,25 @@ final class UpdatesModel {
 
     func clearSelection() { selectedIDs.removeAll() }
 
+    func invalidate() {
+        refreshGeneration += 1
+        installation = nil
+        clearSelection()
+        updates = []
+        error = nil
+        lastChecked = nil
+        isLoading = false
+    }
+
     func selectionForConfirmation() -> UpgradeSelection? {
-        guard !isLoading, error == nil else { return nil }
-        return UpgradeSelection(updates.filter { selectedIDs.contains($0.id) })
+        guard !isLoading, error == nil, let installation else { return nil }
+        return UpgradeSelection(updates.filter { selectedIDs.contains($0.id) }, installation: installation)
     }
 
     /// A newly pinned, removed or changed target requires a new confirmation, not a partial substitute.
     func revalidate(_ selection: UpgradeSelection) async -> Bool {
-        guard await reload(silently: true) else { return false }
+        guard installation == selection.installation, await reload(silently: true),
+              installation == selection.installation else { return false }
         return Set(updates).isSuperset(of: selection.items)
     }
 
@@ -94,16 +109,22 @@ final class UpdatesModel {
         defer { if generation == refreshGeneration { isLoading = false } }
 
         do {
-            let fresh = try await client.outdated()
+            let source = try await client.detector.installation()
+            let fresh = try await HomebrewInstallation.$expected.withValue(source) {
+                try await client.outdated()
+            }
             guard generation == refreshGeneration else { return false }
+            if installation != source { clearSelection() }
+            installation = source
             updates = fresh
             selectedIDs.formIntersection(fresh.lazy.filter { $0.pinned != true }.map(\.id))
             lastChecked = Date()
             return true
         } catch {
             guard generation == refreshGeneration else { return false }
-            if !silently { self.error = error }
-            Log.updates.notice("Background outdated check failed: \(error.code.rawValue, privacy: .public)")
+            let failure = BrewweryError.unknown(error)
+            if !silently || lastChecked == nil { self.error = failure }
+            Log.updates.notice("Background outdated check failed: \(failure.code.rawValue, privacy: .public)")
             return false
         }
     }

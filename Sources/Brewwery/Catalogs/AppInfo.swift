@@ -1,3 +1,4 @@
+import BrewweryCore
 import Foundation
 
 /// `renderer/lib/constants.ts`.
@@ -22,8 +23,8 @@ enum AppInfo {
     }()
     /// Used by `swift run` and tests, where the main bundle is not Brewwery's.
     /// `VersionTests` keeps it equal to `Packaging/Info.plist`.
-    static let fallbackVersion = "1.2.0"
-    static let compiledBuild = "120"
+    static let fallbackVersion = "1.3.0"
+    static let compiledBuild = "130"
     static let channel = "Stable"
 
     /// `CFBundleVersion`, read under the same rule as `version`.
@@ -36,6 +37,7 @@ enum AppInfo {
 
     static let githubURL = "https://github.com/brewwery/brewwery"
     static let websiteURL = "https://www.brewwery.com"
+    static let donationURL = ExternalLinkPolicy.donationURL
     static let issueURL = "https://github.com/brewwery/brewwery/issues"
     /// The notes for the running version. 1.0.1 still pointed at 1.0.0's.
     static var releaseNotesURL: String { "https://github.com/brewwery/brewwery/releases/tag/v\(version)" }

@@ -12,6 +12,19 @@ final class ExternalLinkPolicyTests: XCTestCase {
         XCTAssertTrue(ExternalLinkPolicy.isAllowed("https://github.com/brewwery/brewwery/issues/new"))
     }
 
+    func testPayPalRequiresTheExactDonationLink() {
+        for url in [
+            "https://paypal.me/another",
+            "https://paypal.me/UmidM/25",
+            "https://paypal.me/UmidM?amount=25",
+            "http://paypal.me/UmidM",
+            "https://paypal.me.example.org/UmidM",
+            "https://paypal.me@other.example/UmidM"
+        ] {
+            XCTAssertFalse(ExternalLinkPolicy.isAllowed(url), url)
+        }
+    }
+
     func testRejectsOtherHostsSchemesAndPaths() {
         // Only the Brewwery repository on GitHub, not all of github.com.
         XCTAssertFalse(ExternalLinkPolicy.isAllowed("https://github.com/someone/else"))

@@ -5,6 +5,8 @@ public struct InterruptedMutation: Codable, Equatable, Sendable {
     public let id: UUID
     public let kind: HistoryOperationKind
     public let command: String
+    /// Absent in 1.2.0 journals. Only compare this value; never execute a stored path.
+    public let installation: HomebrewInstallation?
     public let startedAt: Date
     fileprivate let group: pid_t
     fileprivate let boot: String
@@ -55,7 +57,7 @@ public struct MutationJournal: Sendable {
         }
     }
 
-    func start(_ command: HomebrewCommand, id: UUID, executable: String, arguments: [String],
+    func start(_ command: HomebrewCommand, id: UUID, installation: HomebrewInstallation, arguments: [String],
                environment: [String: String]) throws -> (ChildProcess, Lease) {
         guard let lock = try lock() else { throw BrewweryError.operationInProgress }
         var handedOff = false
@@ -77,11 +79,12 @@ public struct MutationJournal: Sendable {
         guard let start = try Self.processStart(anchor.pid) else { throw POSIXError(.ESRCH) }
         let entry = InterruptedMutation(id: id, kind: command.historyKind,
                                         command: command.historyKind == .brewfileInstall ? "brew bundle install --no-upgrade" : command.displayCommand(),
-                                        startedAt: Date(), group: anchor.pid, boot: try Self.bootID(), leaderStart: start)
+                                        installation: installation, startedAt: Date(), group: anchor.pid,
+                                        boot: try Self.bootID(), leaderStart: start)
         try JSONEncoder().encode(entry).write(to: recordURL, options: .atomic)
         let child: ChildProcess
         do {
-            child = try ChildProcess.spawn(executablePath: executable, arguments: arguments,
+            child = try ChildProcess.spawn(executablePath: installation.executable, arguments: arguments,
                                            environment: environment, group: anchor.pid)
         } catch {
             try FileManager.default.removeItem(at: recordURL)

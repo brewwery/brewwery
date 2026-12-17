@@ -16,7 +16,7 @@ struct DiscoverView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
+        PageScrollView {
             PageHeader(
                 title: "Discover",
                 subtitle: "Curated collections of useful Homebrew packages and casks."

@@ -1,6 +1,60 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Donate": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Spenden"}}}
+    },
+    "Opens PayPal in your browser": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Öffnet PayPal im Browser"}}}
+    },
+    "Command completed": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Befehl abgeschlossen"}}}
+    },
+    "Upgrade command completed for %@": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Upgrade-Befehl für %@ abgeschlossen"}}}
+    },
+    "Failed to load details for %@": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Details für %@ konnten nicht geladen werden"}}}
+    },
+    "Brewfile install stopped": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Brewfile-Installation angehalten"}}}
+    },
+    "Check Homebrew path": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Homebrew-Pfad prüfen"}}}
+    },
+    "The Homebrew installation changed or is unavailable. Check the path in Settings and try again.": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Die Homebrew-Installation hat sich geändert oder ist nicht verfügbar. Prüfe den Pfad in den Einstellungen und versuche es erneut."}}}
+    },
+    "Review the Brewfile comparison before trying again.": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Prüfe den Brewfile-Vergleich, bevor du es erneut versuchst."}}}
+    },
+    "Updating Homebrew metadata...": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Homebrew-Metadaten werden aktualisiert …"}}}
+    },
+    "Checking installed packages...": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Installierte Pakete werden geprüft …"}}}
+    },
+    "Selected upgrade results": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Ergebnisse der ausgewählten Updates"}}}
+    },
+    "Updated: %@ → %@": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Aktualisiert: %1$@ → %2$@"}}}
+    },
+    "Unchanged: %@": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Unverändert: %@"}}}
+    },
+    "Not run": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Nicht ausgeführt"}}}
+    },
+    "Could not verify": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Nicht überprüfbar"}}}
+    },
+    "Last command output": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Ausgabe des letzten Befehls"}}}
+    },
+    "No command output": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Keine Befehlsausgabe"}}}
+    },
     "%lld selected": {
       "localizations": {"de": {"stringUnit": {"state": "translated", "value": "%lld ausgewählt"}}}
     },
@@ -1446,12 +1500,12 @@
         }
       }
     },
-    "Brewwery only opens links to its own sites, Homebrew and its GitHub repository.": {
+    "This link is not on Brewwery's list of allowed destinations.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Brewwery öffnet nur Links zu den eigenen Seiten, zu Homebrew und zum eigenen GitHub-Repository."
+            "value": "Dieser Link ist nicht in Brewwerys Liste erlaubter Ziele enthalten."
           }
         }
       }

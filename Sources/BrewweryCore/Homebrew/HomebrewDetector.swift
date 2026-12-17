@@ -1,6 +1,16 @@
 import Darwin
 import Foundation
 
+/// A confirmation belongs to a specific executable and prefix, never just "whatever brew resolves to".
+public struct HomebrewInstallation: Hashable, Codable, Sendable {
+    public let executable: String
+    public let resolvedExecutable: String
+    public let prefix: String
+
+    // Inherited by child tasks for the entire operation, including preflight and final inventory.
+    @TaskLocal public static var expected: HomebrewInstallation?
+}
+
 /// Locates and validates the `brew` executable.
 ///
 /// Search order, ported from `system.rs::detect_homebrew`:
@@ -8,13 +18,13 @@ import Foundation
 /// 2. `/opt/homebrew/bin/brew` (Apple Silicon), then `/usr/local/bin/brew` (Intel);
 /// 3. `brew` resolved from `PATH` via `/usr/bin/which`.
 ///
-/// Neither architecture is hard-coded as the only option, and an unusable custom path falls
-/// through to the standard locations rather than failing the whole app.
+/// A saved path is an explicit choice. Reset is required to resume automatic discovery.
 public actor HomebrewDetector {
     /// `BREW_PATHS` — checked in this order.
     public static let standardPaths = ["/opt/homebrew/bin/brew", "/usr/local/bin/brew"]
 
     private var customPath: String?
+    private var automaticPath: String?
     /// The fixed locations probed after the custom path. Injectable so an Intel-only layout
     /// or a Mac without Homebrew can be reproduced on any machine.
     private let candidatePaths: [String]
@@ -46,10 +56,10 @@ public actor HomebrewDetector {
 
     public func clearCustomPath() {
         customPath = nil
+        automaticPath = nil
     }
 
-    /// Applies a stored path at launch, dropping it if it no longer validates — mirroring
-    /// `applyStoredHomebrewPath()` in the legacy main process.
+    /// A missing saved installation must not silently authorize writes to another one.
     @discardableResult
     public func applyStoredCustomPath(_ path: String?) -> BrewPathValidationResult? {
         guard let path, !path.isEmpty else {
@@ -57,27 +67,51 @@ public actor HomebrewDetector {
             return nil
         }
         let validation = setCustomPath(path)
-        if !validation.valid { clearCustomPath() }
+        if !validation.valid { customPath = path }
         return validation
     }
 
     public func detect() -> BrewDetectionResult {
         let checkedPaths = checkedPaths()
-        let path = validatedCustomPath() ?? firstExistingCandidate() ?? pathFromWhich()
+        let path: String?
+        if customPath != nil {
+            path = validatedCustomPath()
+        } else if let automaticPath {
+            path = FileManager.default.isExecutableFile(atPath: automaticPath) ? automaticPath : nil
+        } else {
+            path = firstExistingCandidate() ?? pathFromWhich()
+            automaticPath = path
+        }
         let found = path != nil
 
         return BrewDetectionResult(
             found: found,
             path: path,
             checkedPaths: checkedPaths,
-            error: found ? nil : .homebrewNotFound
+            error: found ? nil : (customPath != nil || automaticPath != nil ? .homebrewChanged : .homebrewNotFound)
         )
     }
 
-    /// The executable to run, or a `HOMEBREW_NOT_FOUND` error.
+    /// The executable to run, without falling through to a different installation.
     public func executableURL() throws(BrewweryError) -> URL {
-        guard let path = detect().path else { throw .homebrewNotFound }
+        let detection = detect()
+        guard let path = detection.path else { throw detection.error ?? .homebrewNotFound }
         return URL(fileURLWithPath: path)
+    }
+
+    public func installation() throws(BrewweryError) -> HomebrewInstallation {
+        // Homebrew derives its prefix from the invocation path, which can be a symlink on Intel.
+        let executable = try executableURL().standardizedFileURL.path
+        let resolved = URL(fileURLWithPath: executable).resolvingSymlinksInPath().path
+        if let expected = HomebrewInstallation.expected,
+           expected.executable != executable || expected.resolvedExecutable != resolved { throw .homebrewChanged }
+        guard let probe = try? ProcessOutput.capture(executablePath: executable, arguments: ["--prefix"],
+                                                      environment: HomebrewEnvironment.values()),
+              probe.success, probe.stdout.hasPrefix("/"), !probe.stdout.contains("\n") else { throw .homebrewChanged }
+        let actual = HomebrewInstallation(executable: executable, resolvedExecutable: resolved,
+                                          prefix: URL(fileURLWithPath: probe.stdout).resolvingSymlinksInPath().path)
+        if let expected = HomebrewInstallation.expected, actual != expected { throw .homebrewChanged }
+        return actual
     }
 
     // MARK: - Internals
@@ -99,7 +133,7 @@ public actor HomebrewDetector {
     }
 
     private func firstExistingCandidate() -> String? {
-        candidatePaths.first { FileManager.default.fileExists(atPath: $0) }
+        candidatePaths.first { FileManager.default.isExecutableFile(atPath: $0) }
     }
 
     private func pathFromWhich() -> String? {

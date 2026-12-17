@@ -29,7 +29,7 @@ struct CasksView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
+        PageScrollView {
             PageHeader(title: "Casks", subtitle: subtitle, filter: $query, filterPlaceholder: "Filter casks...") {
                 ActionButton(title: "Refresh", systemImage: "arrow.clockwise", variant: .primary) {
                     Task { await refresh() }

@@ -3,16 +3,19 @@
 Homebrew, without the terminal. A native macOS Homebrew GUI built with Swift 6, SwiftUI and
 AppKit. No Electron, Node, Rust runtime, WebView or JavaScript bridge.
 
-**[Brewwery 1.2.0 (build 120)](https://github.com/brewwery/brewwery/releases/tag/v1.2.0)**
+**Latest public release: [Brewwery 1.3.0 (build 130)](https://github.com/brewwery/brewwery/releases/tag/v1.3.0)**
 is a signed, notarized universal app for macOS 14 or later. See the
-[1.2.0 release notes](docs/release-notes/v1.2.0.md) and
-[release verification](docs/QA-1.2.0.md). Earlier changes are in the
+[1.3.0 release notes](docs/release-notes/v1.3.0.md) and
+[release verification](docs/QA-1.3.0.md). Earlier changes are in the
 [changelog](CHANGELOG.md).
 
 - On **Updates**, select formulae and casks and choose **Upgrade selected**. Review the
   named commands before confirming. Pinned packages are excluded; Homebrew may still
-  update dependencies and installed dependents.
-- If Brewwery closes during a change started in 1.2.0, reopening shows whether Homebrew
+  update dependencies and installed dependents. The progress panel and History show
+  what happened to each package, including any that didn't run.
+- Cleanup, selected upgrades and Brewfile installs check that the Homebrew installation
+  hasn't changed since review. An incomplete Brewfile comparison blocks installation.
+- If Brewwery closes during a change started in 1.2.0 or later, reopening shows whether Homebrew
   is still running. Once it stops, refresh the affected data or preview cleanup again.
   An unknown result is marked **Interrupted** in History, never retried or rolled back.
 
@@ -36,6 +39,12 @@ does not install it automatically. Custom executable paths can be validated in S
 
 The local build below is ad-hoc signed, **not notarized**. It is not a public-release artifact.
 Do not disable Gatekeeper globally. Only approve a downloaded app after verifying its source.
+
+## Support Brewwery
+
+Brewwery is free and open source. Donations are entirely optional. **Donate** below
+Settings opens [PayPal](https://paypal.me/UmidM) in your browser. You choose the
+amount there. Brewwery does not collect payment details.
 
 ## Requirements
 
@@ -62,7 +71,7 @@ open dist/Brewwery.app
 For an isolated first-launch/restart check of that exact bundle:
 
 ```bash
-dist/Brewwery.app/Contents/MacOS/Brewwery --qa-profile clean-120 -ApplePersistenceIgnoreState YES
+dist/Brewwery.app/Contents/MacOS/Brewwery --qa-profile clean-130 -ApplePersistenceIgnoreState YES
 ```
 
 Use a new profile name for each clean-install pass. QA profiles keep Favorites/History in
@@ -103,7 +112,7 @@ Scripts/release.sh --sign "Developer ID Application: …"   # notarises with the
 
 This first runs the isolated test suite, builds a universal app, signs it inside-out with the hardened runtime, notarises and
 staples it, wraps it in a signed DMG, notarises and staples that, and regenerates
-`dist/appcast/appcast.xml`. Then:
+`dist/appcast/appcast.xml`.
 
 The appcast is generated from the current DMG only, with embedded release notes and no
 delta files. `Scripts/verify-appcast.swift` checks its version/build, minimum OS, download
@@ -231,6 +240,7 @@ to both the project license and Sparkle's bundled third-party notices.
 
 ## Documentation
 
+* [1.3.0 local QA](docs/QA-1.3.0.md) - installation safety, partial upgrades and remaining release checks
 * [1.1.1 local QA](docs/QA-1.1.1.md) - verified results and remaining manual checks
 * [1.2.0 local QA](docs/QA-1.2.0.md) - packaged 1.1.1-to-1.2.0 replacement, restart and updater limits
 * [Native release checklist](docs/RELEASE-CHECKLIST.md) - packaging and publication gates

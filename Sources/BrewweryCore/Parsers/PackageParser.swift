@@ -6,7 +6,7 @@ public enum PackageParser {
     // MARK: - `brew list --formula --json=v2`
 
     private struct FormulaPayload: Decodable {
-        var formulae: [RawFormula]?
+        var formulae: [RawFormula]
     }
 
     private struct RawFormula: Decodable {
@@ -19,6 +19,8 @@ public enum PackageParser {
         var installed: [InstalledFormula]?
         var installedVersions: [String]?
         var versions: [String]?
+        var linkedVersion: String?
+        var optlinkedVersion: String?
 
         enum CodingKeys: String, CodingKey {
             case name
@@ -30,6 +32,8 @@ public enum PackageParser {
             case installed
             case installedVersions = "installed_versions"
             case versions
+            case linkedVersion = "linked_version"
+            case optlinkedVersion = "optlinked_version"
         }
     }
 
@@ -45,23 +49,34 @@ public enum PackageParser {
 
     public static func parseFormulae(json: String) throws(BrewweryError) -> [Formula] {
         let payload = try HomebrewJSON.decode(FormulaPayload.self, from: json)
-        return (payload.formulae ?? []).map(normalize)
+        // An unidentified row could be the very package a Brewfile would try to install.
+        guard payload.formulae.allSatisfy({ ($0.name ?? $0.fullName)?.trimmed.isEmpty == false }) else {
+            throw .parseFailed("Installed formula is missing its name.")
+        }
+        return payload.formulae.map(normalize)
     }
 
-    /// `normalize_formula` — name falls back to `full_name` then `"unknown"`; the installed
-    /// version is taken from the first `installed` entry, then `installed_versions`, then
-    /// `versions`; an empty dependency array becomes `nil`.
+    /// Installed kegs are not ordered by activity. Without a matching link, show all of them.
+    private static func displayVersion(_ versions: [String]?, linked: String? = nil, optlinked: String? = nil) -> String? {
+        guard let values = versions?.filter({ !$0.isEmpty }), !values.isEmpty else { return nil }
+        if let linked, values.contains(linked) { return linked }
+        if let optlinked, values.contains(optlinked) { return optlinked }
+        return values.joined(separator: ", ")
+    }
+
     private static func normalize(_ raw: RawFormula) -> Formula {
-        let installed = raw.installed?.first
+        let versions = [raw.installed?.compactMap(\.version), raw.installedVersions, raw.versions]
+            .compactMap { $0 }.first { !$0.isEmpty }
+        let version = displayVersion(versions, linked: raw.linkedVersion, optlinked: raw.optlinkedVersion)
+        let installed = raw.installed?.first { $0.version == version }
         let dependencies = raw.dependencies.flatMap { $0.isEmpty ? nil : $0 }
 
         return Formula(
             name: raw.name ?? raw.fullName ?? "unknown",
             fullName: raw.fullName,
             description: raw.desc ?? raw.description,
-            installedVersion: installed?.version
-                ?? raw.installedVersions?.first
-                ?? raw.versions?.first,
+            installedVersion: version,
+            installedVersions: versions,
             homepage: raw.homepage,
             dependencies: dependencies,
             installedOnRequest: installed?.installedOnRequest
@@ -71,7 +86,7 @@ public enum PackageParser {
     // MARK: - `brew list --cask --json=v2`
 
     private struct CaskPayload: Decodable {
-        var casks: [RawCask]?
+        var casks: [RawCask]
     }
 
     private struct RawCask: Decodable {
@@ -82,20 +97,26 @@ public enum PackageParser {
         var homepage: String?
         var installed: StringOrArray?
         var version: String?
+        var versions: [String]?
     }
 
     public static func parseCasks(json: String) throws(BrewweryError) -> [Cask] {
         let payload = try HomebrewJSON.decode(CaskPayload.self, from: json)
-        return (payload.casks ?? []).map(normalize)
+        guard payload.casks.allSatisfy({ $0.token?.trimmed.isEmpty == false }) else {
+            throw .parseFailed("Installed cask is missing its token.")
+        }
+        return payload.casks.map(normalize)
     }
 
     /// `normalize_cask` — the installed version falls back to the cask's `version` field.
     private static func normalize(_ raw: RawCask) -> Cask {
-        Cask(
+        let versions = [raw.installed?.values, raw.versions].compactMap { $0 }.first { !$0.isEmpty }
+        return Cask(
             token: raw.token ?? "unknown",
             name: raw.name?.values,
             description: raw.desc ?? raw.description,
-            installedVersion: raw.installed?.first ?? raw.version,
+            installedVersion: displayVersion(versions) ?? raw.version,
+            installedVersions: versions,
             homepage: raw.homepage
         )
     }
@@ -113,6 +134,8 @@ public enum PackageParser {
         var homepage: String?
         var caveats: String?
         var versions: FormulaVersions?
+        var linkedVersion: String?
+        var optlinkedVersion: String?
         var dependencies: [String]?
         var installed: [InstalledFormula]?
 
@@ -123,6 +146,8 @@ public enum PackageParser {
             case homepage
             case caveats
             case versions
+            case linkedVersion = "linked_version"
+            case optlinkedVersion = "optlinked_version"
             case dependencies
             case installed
         }
@@ -197,7 +222,8 @@ public enum PackageParser {
 
     /// `normalize_formula_info`.
     private static func normalizeInfo(_ raw: RawInfoFormula, rawJSON: String?) -> PackageInfo {
-        let installedVersion = raw.installed?.first?.version
+        let installedVersion = displayVersion(raw.installed?.compactMap(\.version),
+                                              linked: raw.linkedVersion, optlinked: raw.optlinkedVersion)
         let dependencies = raw.dependencies.flatMap { $0.isEmpty ? nil : $0 }
 
         return PackageInfo(
@@ -230,7 +256,7 @@ public enum PackageParser {
     /// drawer keys its actions off `token ?? name`.
     private static func normalizeInfo(_ raw: RawInfoCask, rawJSON: String?) -> PackageInfo {
         let token = raw.token ?? raw.fullToken ?? "unknown"
-        let installedVersion = raw.installed?.first
+        let installedVersion = displayVersion(raw.installed?.values)
         let dependencies = raw.dependsOn?
             .sorted { $0.key < $1.key }
             .flatMap(\.value.values)

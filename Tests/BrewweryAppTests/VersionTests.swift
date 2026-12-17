@@ -1,3 +1,4 @@
+import BrewweryCore
 import XCTest
 @testable import Brewwery
 
@@ -34,5 +35,20 @@ final class VersionTests: XCTestCase {
             .first { $0.hasPrefix("## ") && $0 != "## Unreleased" }
 
         XCTAssertEqual(firstRelease, "## \(AppInfo.fallbackVersion)", "the changelog must open with this release")
+    }
+
+    func testGitHubAndSparkleNotesMatchTheBundleVersion() throws {
+        let version = AppInfo.fallbackVersion
+        let notes = repositoryRoot.appendingPathComponent("docs/release-notes/v\(version)")
+        let markdown = try String(contentsOf: notes.appendingPathExtension("md"), encoding: .utf8)
+        let html = try String(contentsOf: notes.appendingPathExtension("html"), encoding: .utf8)
+        XCTAssertTrue(markdown.hasPrefix("# Brewwery \(version)\n"))
+        XCTAssertTrue(markdown.contains("Build \(AppInfo.compiledBuild)."))
+        XCTAssertTrue(html.hasPrefix("<h2>Brewwery \(version)</h2>"))
+    }
+
+    func testDonateOpensPayPalWithoutAPresetAmount() {
+        XCTAssertEqual(AppInfo.donationURL, "https://paypal.me/UmidM")
+        XCTAssertTrue(ExternalLinkPolicy.isAllowed(AppInfo.donationURL))
     }
 }

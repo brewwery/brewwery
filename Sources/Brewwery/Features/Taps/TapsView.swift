@@ -12,7 +12,7 @@ struct TapsView: View {
     private var model: TapsModel { brewwery.taps }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
+        PageScrollView {
             PageHeader(
                 title: "Taps",
                 subtitle: "Manage additional Homebrew formula and cask repositories."

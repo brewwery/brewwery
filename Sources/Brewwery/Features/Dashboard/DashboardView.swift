@@ -18,7 +18,7 @@ struct DashboardView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
+        PageScrollView {
             header
 
             if system.isHomebrewMissing {
@@ -32,8 +32,8 @@ struct DashboardView: View {
         }
         .task {
             await withTaskGroup { group in
-                group.addTask { await library.loadAll() }
-                group.addTask { await updates.refresh() }
+                if !brewwery.isPreparing && !library.isLoading { group.addTask { _ = await library.loadAll() } }
+                if !brewwery.isPreparing && !updates.isLoading { group.addTask { await updates.refresh() } }
                 group.addTask { await services.refresh() }
             }
         }
@@ -92,7 +92,7 @@ struct DashboardView: View {
         HStack(spacing: Metrics.cardSpacing) {
             StatCard(label: "Formulae", value: library.formulae.count, isLoading: library.isLoadingFormulae, systemImage: "shippingbox")
             StatCard(label: "Casks", value: library.casks.count, isLoading: library.isLoadingCasks, systemImage: "archivebox")
-            StatCard(label: "Updates", value: updates.updates.count, isLoading: updates.isLoading, systemImage: "arrow.down.circle")
+            StatCard(label: "Updates", value: updates.count, isLoading: updates.isLoading, systemImage: "arrow.down.circle")
             StatCard(label: "Services", value: services.services.count, isLoading: services.isLoading, systemImage: "waveform.path.ecg")
         }
     }
@@ -141,7 +141,7 @@ struct DashboardView: View {
         BrewweryHeaderCard {
             PanelHeader(
                 title: "Updates",
-                subtitle: updates.isLoading ? "Checking outdated packages..." : "\(updates.updates.count) available updates"
+                subtitle: updates.isLoading ? "Checking outdated packages..." : "\(updates.count) available updates"
             ) { brewwery.state.select(.updates) }
         } content: {
             VStack(alignment: .leading, spacing: Metrics.rowSpacing) {
@@ -160,7 +160,7 @@ struct DashboardView: View {
                     SkeletonRows(count: 4)
                 }
 
-                ForEach(updates.updates.prefix(6)) { update in
+                ForEach(Array(updates.availableUpdates.prefix(6))) { update in
                     UpdateSummaryRow(update: update)
                 }
             }
@@ -193,7 +193,7 @@ struct DashboardView: View {
 
         await withTaskGroup { group in
             group.addTask { await system.load() }
-            group.addTask { await library.loadAll() }
+            group.addTask { _ = await library.loadAll() }
             group.addTask { await updates.refresh() }
             group.addTask { await services.refresh() }
         }

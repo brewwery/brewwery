@@ -152,6 +152,7 @@ struct BrewweryButtonStyle: ButtonStyle {
     var height: CGFloat = Metrics.controlHeight
     var fullWidth = false
     var alignment: Alignment = .center
+    var showsActivity = false
 
     @Environment(\.isEnabled) private var isEnabled
     @State private var isHovering = false
@@ -169,9 +170,9 @@ struct BrewweryButtonStyle: ButtonStyle {
                 RoundedRectangle(cornerRadius: Metrics.controlRadius, style: .continuous)
                     .strokeBorder(variant == .secondary ? BrewweryColor.border : .clear, lineWidth: 1)
             )
-            .opacity(isEnabled ? 1 : 0.5)
+            .opacity(isEnabled || showsActivity ? 1 : 0.5)
             .contentShape(Rectangle())
-            .onHover { isHovering = $0 }
+            .onHover { isHovering = $0 && isEnabled }
             .animation(.easeOut(duration: 0.12), value: isHovering)
     }
 
@@ -200,16 +201,19 @@ extension View {
         _ variant: BrewweryButtonStyle.Variant = .secondary,
         height: CGFloat = Metrics.controlHeight,
         fullWidth: Bool = false,
-        alignment: Alignment = .center
+        alignment: Alignment = .center,
+        showsActivity: Bool = false
     ) -> some View {
         buttonStyle(
-            BrewweryButtonStyle(variant: variant, height: height, fullWidth: fullWidth, alignment: alignment)
+            BrewweryButtonStyle(variant: variant, height: height, fullWidth: fullWidth,
+                                alignment: alignment, showsActivity: showsActivity)
         )
     }
 }
 
 /// A button whose label is an icon and a title, the shape used across every page header.
 struct ActionButton: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let title: LocalizedStringResource
     var systemImage: String?
     var variant: BrewweryButtonStyle.Variant = .secondary
@@ -222,18 +226,24 @@ struct ActionButton: View {
         Button(action: action) {
             HStack(spacing: Metrics.tightSpacing) {
                 if let systemImage {
-                    Image(systemName: systemImage)
-                        .font(.system(size: 13, weight: .medium))
-                        .rotationEffect(.degrees(isBusy ? 360 : 0))
-                        .animation(
-                            isBusy ? .linear(duration: 1).repeatForever(autoreverses: false) : .default,
-                            value: isBusy
-                        )
+                    Group {
+                        if isBusy && !reduceMotion {
+                            ProgressView().controlSize(.small)
+                                .tint(BrewweryColor.accent)
+                                .environment(\.isEnabled, true)
+                        } else {
+                            Image(systemName: isBusy ? "hourglass" : systemImage)
+                                .font(.system(size: 13, weight: .medium))
+                        }
+                    }
+                    .frame(width: 16, height: 16)
+                    .accessibilityHidden(true)
                 }
                 Text(title)
             }
         }
-        .brewweryButton(variant, height: height, fullWidth: fullWidth, alignment: fullWidth ? .leading : .center)
+        .brewweryButton(variant, height: height, fullWidth: fullWidth,
+                        alignment: fullWidth ? .leading : .center, showsActivity: isBusy)
     }
 }
 

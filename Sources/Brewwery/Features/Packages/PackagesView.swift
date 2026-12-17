@@ -50,7 +50,7 @@ struct PackagesView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
+        PageScrollView {
             PageHeader(title: "Packages", subtitle: subtitle, filter: $query, filterPlaceholder: "Filter formulae...") {
                 ActionButton(title: "Refresh", systemImage: "arrow.clockwise", variant: .primary) {
                     Task { await refresh() }
@@ -148,6 +148,7 @@ struct PackagesView: View {
                 },
                 TableColumnSpec("Version", width: .fixed(120)) { formula in
                     Text(formula.installedVersion ?? String(localized: "Unknown"))
+                        .help(formula.installedVersions?.joined(separator: ", ") ?? formula.installedVersion ?? String(localized: "Unknown"))
                         .font(BrewweryFont.body)
                         .foregroundStyle(BrewweryColor.mutedForeground)
                         .lineLimit(1)

@@ -91,15 +91,13 @@ final class PackageParserTests: XCTestCase {
         XCTAssertEqual(try PackageParser.parseFormulae(json: json)[0].installedVersion, "1.25.0")
     }
 
-    func testFormulaNameFallsBackToFullNameThenUnknown() throws {
-        let json = """
-        {"formulae": [{"full_name": "mongodb/brew/mongodb-community"}, {"desc": "orphan"}]}
-        """
-
+    func testInventoryAllowsFullNamesButRejectsUnidentifiedRows() throws {
+        let json = #"{"formulae": [{"full_name": "mongodb/brew/mongodb-community"}]}"#
         let formulae = try PackageParser.parseFormulae(json: json)
 
         XCTAssertEqual(formulae[0].name, "mongodb/brew/mongodb-community")
-        XCTAssertEqual(formulae[1].name, "unknown")
+        XCTAssertThrowsError(try PackageParser.parseFormulae(json: #"{"formulae":[{"name":"jq"},{}]}"#))
+        XCTAssertThrowsError(try PackageParser.parseCasks(json: #"{"casks":[{"token":" "}]}"#))
     }
 
     func testEmptyDependenciesBecomeNil() throws {
@@ -108,9 +106,26 @@ final class PackageParserTests: XCTestCase {
         XCTAssertNil(try PackageParser.parseFormulae(json: json)[0].dependencies)
     }
 
-    func testMissingPayloadKeyYieldsEmptyList() throws {
-        XCTAssertTrue(try PackageParser.parseFormulae(json: "{}").isEmpty)
-        XCTAssertTrue(try PackageParser.parseCasks(json: "{}").isEmpty)
+    func testMissingInventoryIsNotAnEmptyInstallation() throws {
+        XCTAssertThrowsError(try PackageParser.parseFormulae(json: "{}"))
+        XCTAssertThrowsError(try PackageParser.parseCasks(json: "{}"))
+        XCTAssertTrue(try PackageParser.parseFormulae(json: #"{"formulae":[]}"#).isEmpty)
+        XCTAssertTrue(try PackageParser.parseCasks(json: #"{"casks":[]}"#).isEmpty)
+    }
+
+    func testFormulaLinkWinsInEitherOrderAndWithoutALinkWeShowBothKegs() throws {
+        for versions in [#"["1","2"]"#, #"["2","1"]"#] {
+            let json = #"{"formulae":[{"name":"jq","versions":\#(versions),"linked_version":"2","optlinked_version":"1"}]}"#
+            let formula = try XCTUnwrap(PackageParser.parseFormulae(json: json).first)
+            XCTAssertEqual(formula.installedVersion, "2")
+            XCTAssertEqual(Set(formula.installedVersions ?? []), ["1", "2"])
+        }
+        let opt = #"{"formulae":[{"name":"jq","installed":[{"version":"1"},{"version":"2","installed_on_request":true}],"optlinked_version":"2"}]}"#
+        XCTAssertEqual(try PackageParser.parseFormulae(json: opt).first?.installedOnRequest, true)
+        XCTAssertEqual(try PackageParser.parseFormulaInfo(json: opt).installedVersion, "2")
+        let unlinked = #"{"formulae":[{"name":"jq","installed":[{"version":"1"},{"version":"2"}],"linked_version":"3"}]}"#
+        XCTAssertEqual(try PackageParser.parseFormulae(json: unlinked).first?.installedVersion, "1, 2")
+        XCTAssertEqual(try PackageParser.parseFormulaInfo(json: unlinked).installedVersion, "1, 2")
     }
 
     func testMalformedJSONReportsParseFailure() {

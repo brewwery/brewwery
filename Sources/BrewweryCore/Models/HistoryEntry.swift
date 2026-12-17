@@ -37,6 +37,8 @@ public struct HistoryEntry: Identifiable, Hashable, Codable, Sendable {
     public var stdout: String?
     public var stderr: String?
     public var details: String?
+    /// The exit status belongs to the command. These observations belong to the packages.
+    public var selectedUpgradeResults: [SelectedUpgradeResult]?
     public var error: BrewweryError?
 
     public init(

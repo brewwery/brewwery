@@ -13,7 +13,7 @@ struct ServicesView: View {
     private var isBusy: Bool { model.isLoading || brewwery.operations.isRunning }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
+        PageScrollView {
             PageHeader(
                 title: "Services",
                 subtitle: "Inspect and manage Homebrew services with explicit confirmation."

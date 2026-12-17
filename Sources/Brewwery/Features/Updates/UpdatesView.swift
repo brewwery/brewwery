@@ -22,12 +22,14 @@ struct UpdatesView: View {
     @State private var pending: Pending?
 
     private var updates: UpdatesModel { brewwery.updates }
-    private var isBusy: Bool { updates.isLoading || brewwery.operations.isRunning }
+    private var isChecking: Bool { brewwery.homebrewCheckPhase != nil }
+    private var isBusy: Bool { updates.isLoading || isChecking || brewwery.operations.isRunning }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
+        PageScrollView {
             header
             summary
+            OperationProgressPanel()
             content
         }
         .task { if updates.lastChecked == nil { await updates.refresh() } }
@@ -40,12 +42,14 @@ struct UpdatesView: View {
 
     private var header: some View {
         PageHeader(title: "Updates", subtitle: subtitle) {
-            ActionButton(title: "Refresh list", systemImage: "arrow.clockwise") {
+            ActionButton(title: "Refresh list", systemImage: "arrow.clockwise",
+                         isBusy: updates.isLoading && !isChecking && updates.lastChecked != nil) {
                 Task { await updates.refresh() }
             }
             .disabled(isBusy)
 
-            ActionButton(title: "Check for updates", systemImage: "arrow.triangle.2.circlepath") {
+            ActionButton(title: isChecking ? "Checking..." : "Check for updates",
+                         systemImage: "arrow.triangle.2.circlepath", isBusy: isChecking) {
                 pending = .metadata
                 confirmation = ConfirmationRequest(
                     title: "Check for Homebrew updates?",
@@ -74,6 +78,7 @@ struct UpdatesView: View {
     /// header names the command behind it and when it last ran. Kept to one short line —
     /// a long subtitle squeezes the actions on the right.
     private var subtitle: LocalizedStringResource {
+        if let phase = brewwery.homebrewCheckPhase { return phase.label }
         guard let checked = updates.lastChecked else {
             return "Check installed formulae and casks for updates."
         }
@@ -107,7 +112,7 @@ struct UpdatesView: View {
 
     @ViewBuilder
     private var content: some View {
-        if updates.isLoading {
+        if updates.isLoading && updates.lastChecked == nil {
             StatePanel(title: "Loading updates...", kind: .loading)
         } else if let error = updates.error {
             if error.code == .homebrewNotFound {
@@ -126,8 +131,6 @@ struct UpdatesView: View {
             if updates.updates.isEmpty {
                 StatePanel(title: "Everything is up to date")
             }
-
-            OperationProgressPanel()
 
             if !updates.updates.isEmpty {
                 selectionToolbar
@@ -216,13 +219,13 @@ struct UpdatesView: View {
                             confirmation = .pin(update.name, pinned: false)
                         }
                         .brewweryButton(.ghost, height: Metrics.compactControlHeight)
-                        .disabled(brewwery.operations.isRunning)
+                        .disabled(isBusy)
                     } else {
                         Button("Upgrade") {
                             request(upgrade: update)
                         }
                         .brewweryButton(.secondary, height: Metrics.compactControlHeight)
-                        .disabled(brewwery.operations.isRunning)
+                        .disabled(isBusy)
                     }
                 }
             ],

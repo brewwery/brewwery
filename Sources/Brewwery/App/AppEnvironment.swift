@@ -18,6 +18,25 @@ final class AppEnvironment {
     let state: AppState
     private(set) var recovery: MutationRecovery = .none
     private(set) var isReviewing = false
+    enum HomebrewCheckPhase {
+        case updatingMetadata, readingPackages
+
+        var label: LocalizedStringResource {
+            switch self {
+            case .updatingMetadata: "Updating Homebrew metadata..."
+            case .readingPackages: "Checking installed packages..."
+            }
+        }
+    }
+    var homebrewCheckPhase: HomebrewCheckPhase?
+    private(set) var isPreparing = false
+    var canChangePath: Bool {
+        guard !isPreparing, !operations.isRunning, !isReviewing, homebrewCheckPhase == nil else { return false }
+        switch recovery {
+        case .running, .busy: return false
+        default: return true // Review may require restoring the original installation.
+        }
+    }
 
     let system: SystemModel
     let library: PackageLibrary
@@ -30,12 +49,15 @@ final class AppEnvironment {
     let updater: AppUpdateController
 
     init(
-        client: HomebrewClient = HomebrewClient(journal: MutationJournal()),
+        client: HomebrewClient? = nil,
         settings: SettingsStore = SettingsStore(),
         history: HistoryStore = HistoryStore(),
         favorites: FavoritesStore = FavoritesStore(),
         updateDriver: (any AppUpdateDriver)? = SparkleUpdateDriver.makeIfConfigured()
     ) {
+        // Page tasks can run before prepare(). They must already see the saved selection.
+        let client = client ?? HomebrewClient(detector: HomebrewDetector(customPath: settings.customHomebrewPath),
+                                              journal: MutationJournal())
         let state = AppState()
         let operations = OperationCoordinator(client: client)
 
@@ -59,24 +81,60 @@ final class AppEnvironment {
     /// Applies the stored custom Homebrew path before the first query runs, so a user who
     /// keeps Homebrew outside the standard prefixes never sees a "not found" flash.
     func prepare() async {
+        guard !isPreparing else { return }
+        isPreparing = true
+        defer { isPreparing = false }
         await checkInterruption()
         let stored = settings.customHomebrewPath
         let validation = await client.detector.applyStoredCustomPath(stored.isEmpty ? nil : stored)
-        if let validation, !validation.valid {
-            Log.app.notice("Stored Homebrew path is no longer usable; falling back to detection")
-            settings.resetCustomHomebrewPath()
-        }
+        if let validation, !validation.valid { notifyInstallationMismatch() }
         await system.load()
-        guard !system.isHomebrewMissing else { return }
+        guard !system.isHomebrewMissing else {
+            library.invalidate()
+            updates.invalidate()
+            services.invalidate()
+            taps.invalidate()
+            return
+        }
 
         // The status bar and every "Installed" badge read the installed lists, and the Dock
         // badge, the sidebar and the menu bar all read the outdated list, so both load at
         // launch rather than waiting for a page that happens to request them. Without this
         // the Dock could claim four updates while the window showed nothing at all.
         await withTaskGroup { group in
-            group.addTask { await self.library.loadAll() }
+            group.addTask { _ = await self.library.loadAll() }
             group.addTask { await self.updates.refresh(silently: true) }
         }
+    }
+
+    /// nil explicitly resets automatic detection. Validation alone never writes preferences.
+    func changeHomebrewPath(_ path: String?) async -> BrewPathValidationResult {
+        let refused = BrewPathValidationResult(valid: false, path: path ?? "", error: .operationInProgress)
+        guard canChangePath else { return refused }
+        var result = refused
+        _ = await operations.withPathChange {
+            if let path {
+                result = await self.client.setCustomPath(path)
+                guard result.valid else { return }
+                self.settings.customHomebrewPath = result.path
+            } else {
+                await self.client.clearCustomPath()
+                self.settings.resetCustomHomebrewPath()
+                result = BrewPathValidationResult(valid: true, path: "")
+            }
+            self.cleanup.invalidate()
+            self.brewfile.invalidate()
+            self.updates.invalidate()
+            self.library.invalidate()
+            self.services.invalidate()
+            self.taps.invalidate()
+            await self.system.load()
+            guard !self.system.isHomebrewMissing else { return }
+            async let inventory = self.library.loadAll()
+            await self.updates.refresh()
+            _ = await inventory
+        }
+        return result
     }
 
     // MARK: - Shared operation plumbing
@@ -96,13 +154,15 @@ final class AppEnvironment {
         successTitle: LocalizedStringResource,
         failureTitle: @escaping (BrewweryError) -> LocalizedStringResource,
         details: ((_ stdout: String) -> String?)? = nil,
-        selectionID: UUID? = nil
+        historyID id: UUID = UUID(),
+        selectionID: UUID? = nil,
+        preflight: (@MainActor () async -> Bool)? = nil
     ) async -> Bool {
         let displayCommand = command.displayCommand()
-        let id = UUID()
 
         do {
-            let outcome = try await operations.run(command, kind: kind, target: target, historyID: id, selectionID: selectionID)
+            let outcome = try await operations.run(command, kind: kind, target: target, historyID: id,
+                                                   selectionID: selectionID, preflight: preflight)
 
             let succeeded: Bool
             switch outcome {
@@ -146,8 +206,13 @@ final class AppEnvironment {
             }
             return succeeded
         } catch {
+            if error.code == .brewfileChanged {
+                state.show(Toast(tone: .info, title: "Brewfile install stopped", description: "\(error.friendlyMessage)"))
+                return false
+            }
             record(
                 HistoryEntry(
+                    id: id,
                     kind: historyKind,
                     status: .failed,
                     title: String(localized: failureTitle(error)),
@@ -198,6 +263,21 @@ final class AppEnvironment {
         guard case .needsReview(let entry) = recovery, !isReviewing else { return }
         isReviewing = true
         defer { isReviewing = false }
+        guard let current = try? await client.detector.installation(),
+              entry.installation == nil || entry.installation == current else {
+            notifyInstallationMismatch()
+            return
+        }
+        await HomebrewInstallation.$expected.withValue(current) {
+            await reconcile(entry)
+        }
+    }
+
+    private func notifyInstallationMismatch() {
+        state.show(Toast(tone: .error, title: "Check Homebrew path", description: "\(BrewweryError.homebrewChanged.friendlyMessage)"))
+    }
+
+    private func reconcile(_ entry: InterruptedMutation) async {
         switch entry.kind {
         case .cleanup:
             state.select(.cleanup)
@@ -213,9 +293,10 @@ final class AppEnvironment {
             guard taps.error == nil else { return }
         default:
             state.select(entry.kind == .upgrade || entry.kind == .brewUpdate ? .updates : .packages)
-            await invalidateAfterPackageChange()
-            guard library.formulaeError == nil, library.casksError == nil, updates.error == nil else { return }
+            let inventory = await invalidateAfterPackageChange()
+            guard inventory.formulae != nil, inventory.casks != nil, updates.error == nil else { return }
         }
+        guard (try? await client.detector.installation()) != nil else { notifyInstallationMismatch(); return }
         if !history.entries.contains(where: { $0.id == entry.id }) {
             history.add(HistoryEntry(id: entry.id, kind: entry.kind, status: .interrupted,
                                      title: String(localized: "Operation interrupted; result unknown"),
@@ -235,11 +316,13 @@ final class AppEnvironment {
     }
 
     /// Refreshes the caches that a package mutation invalidates.
-    func invalidateAfterPackageChange() async {
+    @discardableResult
+    func invalidateAfterPackageChange() async -> (formulae: [Formula]?, casks: [Cask]?) {
         // Reconcile partial changes even when the mutation's calling task was cancelled.
         await Task {
-            await library.loadAll()
+            let inventory = await library.loadAll()
             await updates.refresh()
+            return inventory
         }.value
     }
 }

@@ -63,10 +63,12 @@ public extension BrewweryError {
             .operationInProgress: String(localized: "Another Homebrew operation is already running. Wait for it to finish or cancel it first."),
             .operationTimeout: String(localized: "The Homebrew operation exceeded its safety timeout and was stopped."),
             .operationRecoveryRequired: String(localized: "Review the previous Homebrew operation before making more changes."),
+            .homebrewChanged: String(localized: "The Homebrew installation changed or is unavailable. Check the path in Settings and try again."),
+            .brewfileChanged: String(localized: "Review the Brewfile comparison before trying again."),
             .invalidTapName: String(localized: "Tap names must look like owner/repository."),
             .tapCommandFailed: String(localized: "Homebrew could not change this tap."),
             .brewUpdateFailed: String(localized: "Homebrew could not update its package information."),
-            .blockedExternalURL: String(localized: "Brewwery only opens links to its own sites, Homebrew and its GitHub repository."),
+            .blockedExternalURL: String(localized: "This link is not on Brewwery's list of allowed destinations."),
             .unknownError: String(localized: "Something unexpected happened. The details may help diagnose it.")
         ]
     }
@@ -79,6 +81,9 @@ public extension BrewweryError {
         code: .homebrewNotFound,
         message: "Homebrew was not found in /opt/homebrew, /usr/local, or PATH."
     )
+
+    static let homebrewChanged = BrewweryError(code: .homebrewChanged, message: "Homebrew installation mismatch.")
+    static let brewfileChanged = BrewweryError(code: .brewfileChanged, message: "Brewfile comparison changed.")
 
     static func commandFailed(_ raw: String) -> BrewweryError {
         BrewweryError(code: .brewCommandFailed, message: "command failed: \(raw)", raw: raw.isEmpty ? nil : raw)

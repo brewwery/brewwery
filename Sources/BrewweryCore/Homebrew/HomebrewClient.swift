@@ -32,12 +32,13 @@ public actor HomebrewClient {
     /// Throws `HOMEBREW_NOT_FOUND` when Homebrew is unavailable, so every feature can fail
     /// the same way and render the same recovery panel.
     public func requireHomebrew() async throws(BrewweryError) {
-        guard await detector.detect().found else { throw .homebrewNotFound }
+        let detection = await detector.detect()
+        guard detection.found else { throw detection.error ?? .homebrewNotFound }
     }
 
     public func brewInfo() async throws(BrewweryError) -> BrewInfo {
         let detection = await detector.detect()
-        guard detection.found, let path = detection.path else { throw .homebrewNotFound }
+        guard detection.found, let path = detection.path else { throw detection.error ?? .homebrewNotFound }
 
         // `brew config` and `brew --version` are best-effort: a partial answer is better
         // than an error page, matching `get_brew_info`'s `.ok()` handling.

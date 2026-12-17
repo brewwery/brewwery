@@ -13,6 +13,7 @@ struct BrewfileView: View {
     @State private var path = ""
     @State private var didCopy = false
     @State private var confirmation: ConfirmationRequest?
+    @State private var pending: BrewfileModel.Comparison?
 
     private var model: BrewfileModel { brewwery.brewfile }
 
@@ -26,7 +27,7 @@ struct BrewfileView: View {
     ]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
+        PageScrollView {
             PageHeader(
                 title: "Brewfile",
                 subtitle: "Export your setup, open a Brewfile, and install what it lists that this Mac is missing."
@@ -41,20 +42,21 @@ struct BrewfileView: View {
                 ActionButton(title: "Export Brewfile", systemImage: "square.and.arrow.down", variant: .primary) {
                     Task { await brewwery.exportBrewfile() }
                 }
-                .disabled(model.isWorking)
+                .disabled(model.isWorking || brewwery.operations.isRunning)
             }
 
-            readCard
+            readCard.disabled(brewwery.operations.isRunning)
             OperationProgressPanel()
             content
-            starterBrewfiles
+            starterBrewfiles.disabled(model.isWorking || brewwery.operations.isRunning)
         }
         // Re-compare whenever a different Brewfile is opened.
-        .task(id: model.document?.rawContent) {
+        .task(id: model.documentID) {
             if model.document != nil { await brewwery.checkBrewfile() }
         }
         .confirmation($confirmation, isWorking: brewwery.operations.isRunning) { _ in
-            Task { await brewwery.installMissingFromBrewfile() }
+            guard let pending else { return }
+            Task { await brewwery.installMissingFromBrewfile(pending) }
         }
     }
 
@@ -148,12 +150,14 @@ struct BrewfileView: View {
                     }
                 }
                 Spacer(minLength: Metrics.tightSpacing)
-                if let plan = model.plan, !plan.isSatisfied {
+                if let comparison = model.comparison, !comparison.plan.isSatisfied {
+                    let plan = comparison.plan
                     ActionButton(
                         title: plan.missing.count == 1 ? "Install 1 missing item" : "Install \(plan.missing.count) missing items",
                         systemImage: "arrow.down.circle",
                         variant: .primary
                     ) {
+                        pending = comparison
                         confirmation = .brewfileInstall(plan)
                     }
                     .disabled(brewwery.operations.isRunning || model.isChecking)
@@ -161,7 +165,10 @@ struct BrewfileView: View {
             }
         } content: {
             VStack(alignment: .leading, spacing: Metrics.rowSpacing) {
-                if model.isChecking || model.plan == nil {
+                if let error = model.checkError {
+                    ErrorDescriptionView(error: error)
+                    Button("Retry") { Task { await brewwery.checkBrewfile() } }.brewweryButton()
+                } else if model.isChecking || model.plan == nil {
                     Text("Checking what is installed...")
                         .font(BrewweryFont.body)
                         .foregroundStyle(BrewweryColor.mutedForeground)

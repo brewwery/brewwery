@@ -17,8 +17,7 @@ public enum AppTheme: String, Codable, Sendable, CaseIterable, Identifiable {
 /// The legacy app split these across two stores — a renderer `localStorage` store and a
 /// main-process `settings.json` holding only `homebrewPath`. Natively there is one owner:
 /// `UserDefaults`, which also gives the app free state restoration and defaults management.
-/// The custom Homebrew path keeps exactly the same semantics: stored as typed, applied to
-/// the detector at launch, and dropped if it no longer validates.
+/// A saved path stays selected even if unavailable. Only Reset restores auto-detection.
 @MainActor
 @Observable
 public final class SettingsStore {

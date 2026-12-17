@@ -35,7 +35,7 @@ final class FeatureParserTests: XCTestCase {
     }
 
     func testOutdatedToleratesMissingVersionArrays() throws {
-        let updates = try OutdatedParser.parse(json: #"{"formulae": [{"name": "wget"}]}"#)
+        let updates = try OutdatedParser.parse(json: #"{"formulae": [{"name": "wget"}], "casks": []}"#)
 
         XCTAssertEqual(updates[0].installedVersions, [])
         XCTAssertNil(updates[0].currentVersion)
@@ -44,13 +44,19 @@ final class FeatureParserTests: XCTestCase {
 
     func testOutdatedReportsPinnedVersion() throws {
         let json = """
-        {"formulae": [{"name": "node", "installed_versions": ["22.0.0"], "pinned": true, "pinned_version": "22.0.0"}]}
+        {"formulae": [{"name": "node", "installed_versions": ["22.0.0"], "pinned": true, "pinned_version": "22.0.0"}], "casks": []}
         """
 
         let update = try OutdatedParser.parse(json: json)[0]
 
         XCTAssertEqual(update.pinned, true)
         XCTAssertEqual(update.pinnedVersion, "22.0.0")
+    }
+
+    func testOutdatedRequiresBothListsEvenWhenThereAreNoUpdates() throws {
+        XCTAssertThrowsError(try OutdatedParser.parse(json: #"{"formulae":[]}"#))
+        XCTAssertThrowsError(try OutdatedParser.parse(json: #"{"casks":[]}"#))
+        XCTAssertTrue(try OutdatedParser.parse(json: #"{"formulae":[],"casks":[]}"#).isEmpty)
     }
 
     // MARK: - Services

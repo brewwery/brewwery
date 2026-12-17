@@ -21,6 +21,23 @@ final class PackageLibrary {
     private(set) var isLoadingCasks = true
 
     private let client: HomebrewClient
+    private var formulaGeneration = 0
+    private var caskGeneration = 0
+    private var pinGeneration = 0
+
+    func invalidate() {
+        formulaGeneration += 1
+        caskGeneration += 1
+        pinGeneration += 1
+        formulae = []
+        casks = []
+        leaves = []
+        pinned = []
+        formulaeError = nil
+        casksError = nil
+        isLoadingFormulae = false
+        isLoadingCasks = false
+    }
 
     init(client: HomebrewClient) {
         self.client = client
@@ -36,19 +53,28 @@ final class PackageLibrary {
         kind == .formula ? isLoadingFormulae : isLoadingCasks
     }
 
-    func loadFormulae() async {
+    @discardableResult
+    func loadFormulae() async -> [Formula]? {
+        formulaGeneration += 1
+        let generation = formulaGeneration
         isLoadingFormulae = true
-        defer { isLoadingFormulae = false }
+        defer { if generation == formulaGeneration { isLoadingFormulae = false } }
 
         do {
-            formulae = try await client.installedFormulae()
+            let fresh = try await client.installedFormulae()
+            guard generation == formulaGeneration else { return nil }
+            formulae = fresh
             formulaeError = nil
             // Leaves only make sense once the formula list loaded; a failure here is not
             // worth failing the page over, so it degrades the filter rather than the list.
-            leaves = Set((try? await client.leaves())?.map { $0.lowercased() } ?? [])
-            pinned = Set((try? await client.pinnedFormulae())?.map { $0.lowercased() } ?? [])
+            let currentLeaves = try? await client.leaves()
+            guard generation == formulaGeneration else { return nil }
+            leaves = Set(currentLeaves?.map { $0.lowercased() } ?? [])
+            await reloadPinned()
+            return generation == formulaGeneration ? fresh : nil
         } catch {
-            formulaeError = error
+            if generation == formulaGeneration { formulaeError = error }
+            return nil
         }
     }
 
@@ -62,25 +88,38 @@ final class PackageLibrary {
 
     /// Re-reads only the pinned list, after a pin or unpin.
     func reloadPinned() async {
-        pinned = Set((try? await client.pinnedFormulae())?.map { $0.lowercased() } ?? [])
+        pinGeneration += 1
+        let generation = pinGeneration
+        let formulaRequest = formulaGeneration
+        let fresh = try? await client.pinnedFormulae()
+        guard generation == pinGeneration, formulaRequest == formulaGeneration else { return }
+        pinned = Set(fresh?.map { $0.lowercased() } ?? [])
     }
 
-    func loadCasks() async {
+    @discardableResult
+    func loadCasks() async -> [Cask]? {
+        caskGeneration += 1
+        let generation = caskGeneration
         isLoadingCasks = true
-        defer { isLoadingCasks = false }
+        defer { if generation == caskGeneration { isLoadingCasks = false } }
 
         do {
-            casks = try await client.installedCasks()
+            let fresh = try await client.installedCasks()
+            guard generation == caskGeneration else { return nil }
+            casks = fresh
             casksError = nil
+            return fresh
         } catch {
-            casksError = error
+            if generation == caskGeneration { casksError = error }
+            return nil
         }
     }
 
-    func loadAll() async {
-        async let formulae: Void = loadFormulae()
-        async let casks: Void = loadCasks()
-        _ = await (formulae, casks)
+    @discardableResult
+    func loadAll() async -> (formulae: [Formula]?, casks: [Cask]?) {
+        async let formulae = loadFormulae()
+        async let casks = loadCasks()
+        return await (formulae, casks)
     }
 
     /// `isPackageInstalled` — case-insensitive lookup against the installed caches.

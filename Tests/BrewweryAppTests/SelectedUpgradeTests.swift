@@ -25,6 +25,23 @@ final class SelectedUpgradeTests: XCTestCase {
     dir=$(/usr/bin/dirname "$0")
     inventory="$dir/inventory"
     case "$1" in
+      list)
+        case "$2" in
+          --formula|--cask)
+            [ ! -f "$dir/list-error-${2#--}" ] || exit 1
+            /usr/bin/awk -v kind="${2#--}" '
+              $1 == kind {
+                field = kind == "formula" ? "name" : "token"
+                display = $2 == "iterm2" ? ",\"name\":[\"iTerm2\"]" : ""
+                rows = rows sep sprintf("{\"%s\":\"%s\",\"versions\":[\"%s\"]%s}", field, $2, $3, display)
+                sep = ","
+              }
+              END { printf "{\"%s\":[%s]}\n", (kind == "formula" ? "formulae" : "casks"), rows }
+            ' "$inventory"
+            exit $?
+            ;;
+        esac
+        ;;
       outdated)
         [ ! -f "$dir/read-error" ] || exit 1
         /usr/bin/awk '
@@ -37,6 +54,7 @@ final class SelectedUpgradeTests: XCTestCase {
         exit $?
         ;;
       upgrade)
+        if [ -f "$dir/no-change" ]; then exit 0; fi
         ( printf '%s' "$1"; shift; for arg do printf '|%s' "$arg"; done; printf '\n' ) >> "$dir/upgrades"
         [ "$#" -ge 3 ] || exit 61
         case "$2" in --formula) kind=formula ;; --cask) kind=cask ;; *) exit 62 ;; esac
@@ -107,6 +125,28 @@ final class SelectedUpgradeTests: XCTestCase {
         XCTAssertTrue(app.updates.selectedIDs.isEmpty)
         XCTAssertEqual(app.history.entries.map(\.command), ["brew upgrade --cask iterm2", "brew upgrade --formula jq redis"])
         XCTAssertTrue(app.history.entries.allSatisfy { $0.status == .success })
+        let results = try XCTUnwrap(app.operations.progress?.selectedUpgradeResults)
+        XCTAssertEqual(results.map(\.id), original.items.map(\.id))
+        XCTAssertTrue(results.allSatisfy { $0.outcome == .updated(from: ["1.0"], to: "2.0") })
+        XCTAssertEqual(app.history.entries.map { $0.selectedUpgradeResults?.map(\.id) },
+                       [["cask:iterm2"], ["formula:jq", "formula:redis"]])
+        try await Task.sleep(for: .milliseconds(2200))
+        XCTAssertNotNil(app.operations.progress, "the final selection summary stays until dismissed")
+        app.operations.clear()
+        XCTAssertNil(app.operations.progress)
+    }
+
+    func testExitZeroDoesNotClaimAnUnchangedPackageWasUpgraded() async throws {
+        try Data().write(to: file("no-change"))
+        try select("formula:jq")
+        await app.upgradeSelected(try selection())
+        let stored = HistoryStore(directory: harness.directory)
+        let receipt = try XCTUnwrap(stored.entries.first)
+        XCTAssertEqual(receipt.status, .success)
+        XCTAssertFalse(receipt.title.contains("Upgraded jq"))
+        XCTAssertEqual(receipt.selectedUpgradeResults?.first?.outcome, .unchanged(["1.0"]))
+        XCTAssertEqual(receipt.selectedUpgradeResults, app.operations.progress?.selectedUpgradeResults)
+        XCTAssertFalse(app.state.toasts.contains { String(localized: $0.title).contains("Upgraded jq") })
     }
 
     func testEmptyPinnedAndAbandonedSelectionNeverSpawnAnUpgrade() throws {
@@ -130,6 +170,7 @@ final class SelectedUpgradeTests: XCTestCase {
         XCTAssertEqual(try commands(), ["upgrade|--cask|redis"])
         try assertChangedOnly(["cask:redis"])
         XCTAssertEqual(app.updates.selectedIDs, ["formula:redis"])
+        XCTAssertEqual(app.operations.progress?.selectedUpgradeResults?.map(\.id), ["cask:redis"])
     }
 
     func testNewPinInvalidatesTheWholeConfirmation() async throws {
@@ -178,6 +219,7 @@ final class SelectedUpgradeTests: XCTestCase {
         await app.upgradeSelected(original)
         XCTAssertEqual(try commands(), [])
         try assertChangedOnly([])
+        XCTAssertNil(app.operations.progress)
     }
 
     func testPartialFailureRefreshesActualVersionsAndDoesNotStartCasks() async throws {
@@ -188,6 +230,27 @@ final class SelectedUpgradeTests: XCTestCase {
         try assertChangedOnly(["formula:jq"])
         XCTAssertEqual(app.updates.selectedIDs, ["formula:redis", "cask:iterm2"])
         XCTAssertEqual(app.history.entries.map(\.status), [.failed])
+        let results = try XCTUnwrap(app.operations.progress?.selectedUpgradeResults)
+        XCTAssertEqual(results.map(\.id), ["formula:jq", "formula:redis", "cask:iterm2"])
+        XCTAssertEqual(results.map(\.outcome), [.updated(from: ["1.0"], to: "2.0"), .unchanged(["1.0"]), .notRun])
+        XCTAssertEqual(results.last?.displayName, "iTerm2")
+        XCTAssertEqual(HistoryStore(directory: harness.directory).entries.first?.selectedUpgradeResults, results)
+
+        let panel = try await harness.host(OperationProgressPanel().padding(20),
+                                           size: CGSize(width: 760, height: 420), settle: .milliseconds(120))
+        XCTAssertTrue(try harness.snapshot(panel, named: "upgrade-selected-partial-result").hasVisibleContent)
+    }
+
+    func testFailedInventoryReadNeverUsesCachedVersionsOrInfersSuccessFromOutdated() async throws {
+        await app.library.loadAll() // seed the old versions, then make the post-run read fail
+        XCTAssertEqual(app.library.formulae.first { $0.name == "jq" }?.installedVersions, ["1.0"])
+        try Data().write(to: file("list-error-formula"))
+        try select("formula:jq", "cask:redis")
+        await app.upgradeSelected(try selection())
+        try assertChangedOnly(["formula:jq", "cask:redis"])
+        let results = try XCTUnwrap(app.operations.progress?.selectedUpgradeResults)
+        XCTAssertEqual(results.map(\.outcome), [.unverified, .updated(from: ["1.0"], to: "2.0")])
+        XCTAssertEqual(app.history.entries.last?.selectedUpgradeResults?.first?.outcome, .unverified)
     }
 
     func testCancelStopsTheSelectionAndASecondRequestCannotOverlap() async throws {
@@ -206,5 +269,7 @@ final class SelectedUpgradeTests: XCTestCase {
         XCTAssertEqual(try commands(), ["upgrade|--formula|jq"])
         XCTAssertEqual(app.history.entries.map(\.status), [.cancelled])
         try assertChangedOnly([])
+        XCTAssertEqual(app.operations.progress?.selectedUpgradeResults?.map(\.outcome), [.unchanged(["1.0"]), .notRun])
+        XCTAssertEqual(app.history.entries.first?.selectedUpgradeResults, app.operations.progress?.selectedUpgradeResults)
     }
 }

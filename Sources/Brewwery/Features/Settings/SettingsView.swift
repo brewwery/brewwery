@@ -10,6 +10,7 @@ struct SettingsView: View {
     @Environment(AppEnvironment.self) private var brewwery
 
     @State private var pathValidation: BrewPathValidationResult?
+    @State private var pathDraft = ""
     @State private var pathError: BrewweryError?
     @State private var isValidatingPath = false
     @State private var confirmation: ConfirmationRequest?
@@ -18,7 +19,7 @@ struct SettingsView: View {
     private var system: SystemModel { brewwery.system }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
+        PageScrollView {
             PageHeader(title: "Settings", subtitle: "Local preferences and app information.")
 
             homebrewCard
@@ -28,6 +29,7 @@ struct SettingsView: View {
             historyCard
             aboutCard
         }
+        .onAppear { pathDraft = settings.customHomebrewPath }
         .confirmation($confirmation) { _ in
             Task {
                 await brewwery.refreshHomebrewMetadata()
@@ -70,7 +72,8 @@ struct SettingsView: View {
                     }
                     .disabled(system.isLoading)
 
-                    ActionButton(title: "Check Homebrew", systemImage: "arrow.triangle.2.circlepath") {
+                    ActionButton(title: brewwery.homebrewCheckPhase?.label ?? "Check Homebrew",
+                                 systemImage: "arrow.triangle.2.circlepath", isBusy: brewwery.homebrewCheckPhase != nil) {
                         confirmation = ConfirmationRequest(
                             title: "Check Homebrew for updates?",
                             message: "Brewwery will run",
@@ -79,7 +82,7 @@ struct SettingsView: View {
                             confirmLabel: "Check Homebrew"
                         )
                     }
-                    .disabled(system.isLoading || brewwery.operations.isRunning || system.isHomebrewMissing)
+                    .disabled(system.isLoading || brewwery.homebrewCheckPhase != nil || brewwery.operations.isRunning || system.isHomebrewMissing)
                 }
             }
         }
@@ -101,26 +104,26 @@ struct SettingsView: View {
             HStack(spacing: Metrics.tightSpacing) {
                 BrewweryTextField(
                     placeholder: "/opt/homebrew/bin/brew",
-                    text: Binding(
-                        get: { settings.customHomebrewPath },
-                        set: { settings.customHomebrewPath = $0 }
-                    )
+                    text: $pathDraft
                 )
+                .onChange(of: pathDraft) { _, draft in
+                    if draft != pathValidation?.path { pathValidation = nil; pathError = nil }
+                }
 
                 Button("Validate") { Task { await validatePath() } }
                     .brewweryButton()
-                    .disabled(isValidatingPath || settings.customHomebrewPath.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .disabled(pathDraft.trimmingCharacters(in: .whitespaces).isEmpty)
 
                 ActionButton(title: "Save", systemImage: "square.and.arrow.down", variant: .primary) {
                     Task { await savePath() }
                 }
-                .disabled(isValidatingPath || settings.customHomebrewPath.trimmingCharacters(in: .whitespaces).isEmpty)
+                .disabled(pathDraft.trimmingCharacters(in: .whitespaces).isEmpty)
 
                 ActionButton(title: "Reset", systemImage: "arrow.uturn.backward") {
                     Task { await resetPath() }
                 }
-                .disabled(isValidatingPath)
             }
+            .disabled(isValidatingPath || !brewwery.canChangePath)
 
             if pathValidation?.valid == true, let validation = pathValidation {
                 Group {
@@ -326,7 +329,7 @@ struct SettingsView: View {
         pathError = nil
         defer { isValidatingPath = false }
 
-        let result = await brewwery.client.validate(path: settings.customHomebrewPath)
+        let result = await brewwery.client.validate(path: pathDraft)
         pathValidation = result
         pathError = result.error
     }
@@ -336,13 +339,11 @@ struct SettingsView: View {
         pathError = nil
         defer { isValidatingPath = false }
 
-        let result = await brewwery.client.setCustomPath(settings.customHomebrewPath)
+        let result = await brewwery.changeHomebrewPath(pathDraft)
         pathValidation = result
 
         if result.valid {
-            settings.customHomebrewPath = result.path
-            await system.load()
-            await brewwery.library.loadAll()
+            pathDraft = result.path
         } else {
             pathError = result.error
         }
@@ -353,10 +354,10 @@ struct SettingsView: View {
         pathError = nil
         defer { isValidatingPath = false }
 
-        await brewwery.client.clearCustomPath()
-        settings.resetCustomHomebrewPath()
+        let result = await brewwery.changeHomebrewPath(nil)
+        guard result.valid else { pathError = result.error; return }
+        pathDraft = ""
         pathValidation = nil
-        await system.load()
     }
 
     private func exportHistory() {

@@ -52,6 +52,9 @@ final class PinningTests: XCTestCase {
         XCTAssertEqual(app.updates.updates.count, 3, "the Updates page still lists it")
         XCTAssertEqual(app.updates.count, 2, "the badge, sidebar and status bar leave it out")
         XCTAssertEqual(app.updates.pinnedCount, 1)
+        XCTAssertEqual(app.updates.availableUpdates.map(\.name), ["gh", "docker-desktop"])
+        XCTAssertEqual(app.updates.formulaeCount, 1)
+        XCTAssertEqual(app.updates.casksCount, 1)
         XCTAssertEqual(AppDelegate.badgeLabel(count: app.updates.count, enabled: true), "2")
     }
 
@@ -60,6 +63,8 @@ final class PinningTests: XCTestCase {
         await app.updates.refresh()
 
         XCTAssertEqual(app.updates.count, 0)
+        XCTAssertTrue(app.updates.availableUpdates.isEmpty)
+        XCTAssertEqual(app.updates.formulaeCount, 0)
         XCTAssertNil(AppDelegate.badgeLabel(count: app.updates.count, enabled: true))
     }
 

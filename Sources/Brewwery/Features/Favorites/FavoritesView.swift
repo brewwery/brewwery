@@ -27,7 +27,7 @@ struct FavoritesView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
+        PageScrollView {
             PageHeader(title: "Favorites", subtitle: "Saved Homebrew packages and casks.")
 
             if let error = info?.error {

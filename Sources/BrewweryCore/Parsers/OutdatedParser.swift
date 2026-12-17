@@ -3,8 +3,8 @@ import Foundation
 /// Ports `updates.rs` parsing.
 public enum OutdatedParser {
     private struct OutdatedPayload: Decodable {
-        var formulae: [RawOutdatedPackage]?
-        var casks: [RawOutdatedPackage]?
+        var formulae: [RawOutdatedPackage]
+        var casks: [RawOutdatedPackage]
     }
 
     private struct RawOutdatedPackage: Decodable {
@@ -27,8 +27,8 @@ public enum OutdatedParser {
     /// within each group.
     public static func parse(json: String) throws(BrewweryError) -> [OutdatedPackage] {
         let payload = try HomebrewJSON.decode(OutdatedPayload.self, from: json)
-        return (payload.formulae ?? []).map { normalize($0, kind: .formula) }
-            + (payload.casks ?? []).map { normalize($0, kind: .cask) }
+        return payload.formulae.map { normalize($0, kind: .formula) }
+            + payload.casks.map { normalize($0, kind: .cask) }
     }
 
     /// `normalize_outdated` — note the deliberate swap: Homebrew's `current_version` is the

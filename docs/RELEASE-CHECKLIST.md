@@ -1,13 +1,13 @@
 # Native Release Checklist
 
-## 1.2.0 scope
+## 1.3.0 scope
 
-Local **1.1.1 / 111 -> 1.2.0 / 120** QA covers selected upgrades, interruption recovery,
-data preservation and a Developer ID-signed DMG downloaded and installed by Sparkle.
-The [QA report](QA-1.2.0.md) distinguishes that pre-notarization installer run
-from the final notarized app and DMG. Both final tickets, Gatekeeper and the final
-enclosure signature passed. The clean-account menu test was skipped by request;
-public delivery has not been tested. Do not promote the feed as part of local QA.
+Local **1.2.0 / 120 -> 1.3.0 / 130** QA passed with the final notarized DMG.
+Sparkle CLI downloaded and installed it from a loopback feed, relaunched the test
+app and preserved the QA profile. This did not exercise the app menu or public
+delivery. See [local QA](QA-1.3.0.md) and [release notes](release-notes/v1.3.0.md).
+Keep the [1.2.0 release](QA-1.2.0.md) and its feed available until the public
+1.3.0 download matches the final DMG checksum.
 
 ## Automated gates
 
@@ -33,6 +33,9 @@ is a build/test result, not a notarized public release.
 
 - Launch the exact packaged app, confirm Settings/About version and build, credit link,
   licenses, English/German and both themes.
+- Check the single-cask Actions drawer, both stages of Check for updates and the
+  selected-upgrade report in History after a restart. Verify Donate below Settings
+  opens the expected PayPal profile without a preset amount. Do not send payment.
 - Test from a fresh ZIP/DMG, move to Applications, quit/reopen and confirm local data survives.
   Use a uniquely named copy in Applications and `--qa-profile <new-name>` with
   `-ApplePersistenceIgnoreState YES` for isolated app data. Confirm empty Favorites/History,

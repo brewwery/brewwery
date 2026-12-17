@@ -76,7 +76,7 @@ struct HistoryView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
+        PageScrollView {
             PageHeader(
                 title: "History",
                 subtitle: "Local operation log with command summaries, output details, and timestamps.",
@@ -174,7 +174,11 @@ private struct HistoryCard: View {
 
                         HStack(spacing: Metrics.tightSpacing) {
                             BrewweryBadge(text: entry.kind.label)
-                            BrewweryBadge(text: entry.status.label, tone: tone)
+                            if entry.selectedUpgradeResults != nil, entry.status == .success {
+                                BrewweryBadge(text: "Command completed")
+                            } else {
+                                BrewweryBadge(text: entry.status.label, tone: tone)
+                            }
                             Text(entry.timestamp.formatted(date: .abbreviated, time: .standard))
                             if let target = entry.target {
                                 Text("Target: \(target)").lineLimit(1)
@@ -225,6 +229,9 @@ private struct HistoryCard: View {
                     }
                 }
 
+                if let results = entry.selectedUpgradeResults {
+                    SelectedUpgradeResultsList(results: results)
+                }
                 if !output.isEmpty {
                     OutputDisclosure(label: "Show output details", content: preview, maxHeight: 288)
                 }

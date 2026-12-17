@@ -14,25 +14,41 @@ final class CleanupModel {
     private(set) var error: BrewweryError?
 
     private let client: HomebrewClient
+    private var installation: HomebrewInstallation?
+    private(set) var previewID = UUID()
 
     init(client: HomebrewClient) {
         self.client = client
     }
 
     /// The Run button stays disabled until a preview has found something to remove.
-    var canRunCleanup: Bool { (preview?.items.isEmpty == false) }
+    var canRunCleanup: Bool { installation != nil && preview?.items.isEmpty == false }
 
-    func loadPreview() async {
+    func invalidate() {
+        previewID = UUID()
+        installation = nil
         preview = nil
-        isPreviewing = true
+        isPreviewing = false
         error = nil
         result = nil
-        defer { isPreviewing = false }
+    }
+
+    func loadPreview() async {
+        invalidate()
+        let id = previewID
+        isPreviewing = true
+        defer { if previewID == id { isPreviewing = false } }
 
         do {
-            preview = try await client.cleanupPreview()
+            let source = try await client.detector.installation()
+            let fresh = try await HomebrewInstallation.$expected.withValue(source) {
+                try await client.cleanupPreview()
+            }
+            guard previewID == id else { return }
+            installation = source
+            preview = fresh
         } catch {
-            self.error = error
+            if previewID == id { self.error = .unknown(error) }
         }
     }
 
@@ -46,9 +62,10 @@ final class CleanupModel {
         self.error = error
     }
 
-    func takePreviewForRun() -> Bool {
-        guard canRunCleanup, !isPreviewing else { return false }
+    func takePreviewForRun(_ id: UUID) -> HomebrewInstallation? {
+        guard id == previewID, canRunCleanup, !isPreviewing else { return nil }
         preview = nil
-        return true
+        defer { installation = nil }
+        return installation
     }
 }

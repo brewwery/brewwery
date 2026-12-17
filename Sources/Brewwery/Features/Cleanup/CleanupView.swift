@@ -6,12 +6,13 @@ struct CleanupView: View {
     @Environment(AppEnvironment.self) private var brewwery
 
     @State private var confirmation: ConfirmationRequest?
+    @State private var pendingPreview: UUID?
 
     private var model: CleanupModel { brewwery.cleanup }
     private var isRunning: Bool { brewwery.operations.isRunning }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
+        PageScrollView {
             PageHeader(
                 title: "Cleanup",
                 subtitle: "Preview removable Homebrew caches and old versions before running cleanup."
@@ -22,6 +23,7 @@ struct CleanupView: View {
                 .disabled(model.isPreviewing || isRunning)
 
                 ActionButton(title: "Run cleanup", systemImage: "trash", variant: .primary) {
+                    pendingPreview = model.previewID
                     confirmation = ConfirmationRequest(
                         title: "Run Homebrew cleanup?",
                         message: "Brewwery will run",
@@ -37,7 +39,8 @@ struct CleanupView: View {
             content
         }
         .confirmation($confirmation, isWorking: isRunning) { _ in
-            Task { await brewwery.runCleanup() }
+            guard let pendingPreview else { return }
+            Task { await brewwery.runCleanup(previewID: pendingPreview) }
         }
     }
 

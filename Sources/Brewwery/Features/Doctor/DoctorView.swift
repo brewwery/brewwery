@@ -8,7 +8,7 @@ struct DoctorView: View {
     private var model: DoctorModel { brewwery.doctor }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
+        PageScrollView {
             PageHeader(
                 title: "Doctor",
                 subtitle: "Run brew doctor and review diagnostics without leaving Brewwery."

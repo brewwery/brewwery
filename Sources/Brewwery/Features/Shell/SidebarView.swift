@@ -59,11 +59,18 @@ struct SidebarView: View {
 
                     ForEach(section.pages) { page in
                         SidebarItem(
-                            page: page,
+                            title: page.title,
+                            systemImage: page.systemImage,
+                            shortcutNumber: page.shortcutNumber,
                             isSelected: brewwery.state.page == page,
                             badge: page == .updates ? brewwery.updates.count : 0
                         ) {
                             brewwery.state.select(page)
+                        }
+                        if page == .settings {
+                            SidebarItem(title: "Donate", systemImage: "heart", linkHint: "Opens PayPal in your browser") {
+                                ExternalLink.open(AppInfo.donationURL)
+                            }
                         }
                     }
                 }
@@ -114,14 +121,16 @@ struct SidebarView: View {
 }
 
 private struct SidebarItem: View {
-    /// 32 pt rather than the 36 pt of other controls, so all fifteen destinations fit above
-    /// the Homebrew card at the default window height without scrolling.
+    /// Keep the navigation compact above the pinned Homebrew card.
     static let rowHeight: CGFloat = 32
 
-    let page: Page
-    let isSelected: Bool
+    let title: LocalizedStringResource
+    let systemImage: String
+    var shortcutNumber: Int?
+    var isSelected = false
+    var linkHint: LocalizedStringResource?
     /// Outdated packages, on the Updates row only. Zero renders nothing.
-    let badge: Int
+    var badge = 0
     let action: () -> Void
 
     @State private var isHovering = false
@@ -129,12 +138,15 @@ private struct SidebarItem: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: Metrics.rowSpacing) {
-                Image(systemName: page.systemImage)
+                Image(systemName: systemImage)
                     .font(.system(size: 14))
                     .frame(width: 16)
-                Text(page.title)
+                Text(title)
                     .font(BrewweryFont.body)
                 Spacer(minLength: 0)
+                if linkHint != nil {
+                    Image(systemName: "arrow.up.right").font(.caption).accessibilityHidden(true)
+                }
                 if badge > 0 {
                     Text("\(badge)")
                         .font(BrewweryFont.caption)
@@ -154,7 +166,8 @@ private struct SidebarItem: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(Text(page.title) + Text(verbatim: page.shortcutNumber.map { "  ⌘\($0)" } ?? ""))
+        .help(linkHint.map { Text($0) } ?? (Text(title) + Text(verbatim: shortcutNumber.map { "  ⌘\($0)" } ?? "")))
+        .accessibilityAddTraits(linkHint != nil ? [.isLink] : [])
         .onHover { isHovering = $0 }
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
     }

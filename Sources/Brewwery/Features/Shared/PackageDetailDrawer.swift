@@ -51,7 +51,6 @@ struct PackageDetailDrawer: View {
     var body: some View {
         ZStack(alignment: .trailing) {
             BrewweryColor.overlay
-                .ignoresSafeArea()
                 .onTapGesture(perform: onClose)
 
             VStack(alignment: .leading, spacing: 0) {
@@ -60,7 +59,8 @@ struct PackageDetailDrawer: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
                         badges
-                        InfoRow(label: "Installed version", value: model.installedVersion ?? String(localized: "Not installed"))
+                        InfoRow(label: "Installed version", value: model.installedVersion ?? (model.installed
+                            ? String(localized: "Unknown") : String(localized: "Not installed")))
                         InfoRow(label: "Latest version", value: model.latestVersion ?? String(localized: "Unknown"))
                         InfoRow(label: "Description", value: model.description ?? String(localized: "No description available."))
                         homepage
@@ -77,7 +77,10 @@ struct PackageDetailDrawer: View {
             .frame(width: Metrics.drawerWidth)
             .frame(maxHeight: .infinity)
             .background(BrewweryColor.appPanel)
-            .overlay(alignment: .leading) { Divider().overlay(BrewweryColor.border) }
+            .overlay(alignment: .leading) {
+                Rectangle().fill(BrewweryColor.border).frame(width: 1)
+                    .allowsHitTesting(false).accessibilityHidden(true)
+            }
             .shadow(color: BrewweryColor.panelShadow, radius: 25, x: 0, y: 16)
             .transition(.move(edge: .trailing))
         }

@@ -4,7 +4,7 @@ import SwiftUI
 /// `pages/commands.tsx` — the Homebrew command reference and documentation links.
 struct CommandsView: View {
     var body: some View {
-        VStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
+        PageScrollView {
             PageHeader(
                 title: "Commands",
                 subtitle: "A reference of common Homebrew commands. Brewwery runs the same logic for you — nothing here is hidden."

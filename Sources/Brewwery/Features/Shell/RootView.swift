@@ -35,7 +35,7 @@ struct RootView: View {
                 SidebarView()
                     .frame(width: Metrics.sidebarWidth)
                 Divider().overlay(BrewweryColor.border)
-                contentArea
+                PageContainer()
             }
 
             Divider().overlay(BrewweryColor.border)
@@ -49,10 +49,16 @@ struct RootView: View {
         // and `WindowTopStrip` provides the clearance instead.
         .ignoresSafeArea(.container, edges: .top)
     }
+}
 
-    private var contentArea: some View {
+/// Page-level overlays attach outside this scroll view, so they fill the viewport
+/// regardless of the number of rows or the current scroll position.
+struct PageScrollView<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View {
         ScrollView {
-            PageContainer()
+            VStack(alignment: .leading, spacing: Metrics.sectionSpacing) { content }
                 .padding(.horizontal, Metrics.contentPadding)
                 .padding(.top, Metrics.tightSpacing)
                 .padding(.bottom, Metrics.contentPadding)
@@ -61,7 +67,6 @@ struct RootView: View {
         .background(BrewweryColor.appPanel)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
-
 }
 
 private struct RecoveryBanner: View {

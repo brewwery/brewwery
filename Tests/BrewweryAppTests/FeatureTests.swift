@@ -187,7 +187,7 @@ extension FeatureTests {
         XCTAssertEqual(plan.missing.map(\.name), ["jq", "rectangle"], "wget is installed in the double")
         XCTAssertEqual(plan.skipped.count, 1)
 
-        await app.installMissingFromBrewfile()
+        await app.installMissingFromBrewfile(try XCTUnwrap(app.brewfile.comparison))
 
         let entry = try XCTUnwrap(app.history.entries.first)
         XCTAssertEqual(entry.kind, .brewfileInstall)

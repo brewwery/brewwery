@@ -12,6 +12,14 @@ final class TapsModel {
     private(set) var error: BrewweryError?
 
     private let client: HomebrewClient
+    private var generation = 0
+
+    func invalidate() {
+        generation += 1
+        taps = []
+        isLoading = false
+        error = nil
+    }
     private let operations: OperationCoordinator
 
     init(client: HomebrewClient, operations: OperationCoordinator? = nil) {
@@ -24,14 +32,17 @@ final class TapsModel {
     }
 
     func refresh() async {
+        generation += 1
+        let request = generation
         isLoading = true
         error = nil
-        defer { isLoading = false }
+        defer { if generation == request { isLoading = false } }
 
         do {
-            taps = try await client.taps()
+            let fresh = try await client.taps()
+            if generation == request { taps = fresh }
         } catch {
-            self.error = error
+            if generation == request { self.error = error }
         }
     }
 

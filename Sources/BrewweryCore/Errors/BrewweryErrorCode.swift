@@ -5,6 +5,7 @@ import Foundation
 /// user-facing copy, history entries and QA notes carried over from 0.9.7 stay accurate.
 public enum BrewweryErrorCode: String, Codable, Sendable, CaseIterable {
     case homebrewNotFound = "HOMEBREW_NOT_FOUND"
+    case homebrewChanged = "HOMEBREW_CHANGED"
     case brewCommandFailed = "BREW_COMMAND_FAILED"
     case brewJSONParseFailed = "BREW_JSON_PARSE_FAILED"
     case permissionDenied = "PERMISSION_DENIED"
@@ -27,6 +28,7 @@ public enum BrewweryErrorCode: String, Codable, Sendable, CaseIterable {
     case doctorFailed = "DOCTOR_FAILED"
     case brewfileExportFailed = "BREWFILE_EXPORT_FAILED"
     case brewfileReadFailed = "BREWFILE_READ_FAILED"
+    case brewfileChanged = "BREWFILE_CHANGED"
     case invalidFilePath = "INVALID_FILE_PATH"
     case operationCancelled = "OPERATION_CANCELLED"
     case operationInProgress = "OPERATION_IN_PROGRESS"

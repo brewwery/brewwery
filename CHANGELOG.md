@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.3.0
+
+2026-12-17, build 130. [Release and downloads](https://github.com/brewwery/brewwery/releases/tag/v1.3.0).
+See [release notes](docs/release-notes/v1.3.0.md) and [release QA](docs/QA-1.3.0.md).
+
+- **Safer confirmations.** Cleanup previews, selected upgrades and Brewfile comparisons
+  belong to one Homebrew executable and prefix. If it changes or disappears, Brewwery
+  stops rather than switching installations. New interrupted operations are checked
+  against their original installation; older History and interruption records still load.
+- Settings keeps a draft path until Save. Save and Reset are unavailable during a change
+  and invalidate stale selections, previews and comparisons when applied.
+- Brewfile checks every required inventory before offering an installation and checks
+  again on confirmation. Failed reads are retryable, not treated as empty installations.
+  Missing package identifiers and invalid tap names also block installation.
+- Incomplete responses from `brew outdated` no longer clear the last successful count
+  or advance the check time. Dashboard totals and previews exclude pinned packages.
+- **Upgrade selected** reports Updated, Unchanged, Not run or Could not verify per
+  package. History retains those observations separately from the command exit status.
+- Check for updates shows both the metadata refresh and the installed-package check.
+  The Actions drawer uses the available window height even for a single result.
+- Older responses no longer replace newer inventory. Packages prefers linked versions
+  and shows all installed versions when ambiguous. A Details failure leaves Search usable.
+- **Donate** below Settings opens PayPal in your browser for optional contributions
+  of any amount.
+
 ## 1.2.0
 
 2026-12-05, build 120. [Release and downloads](https://github.com/brewwery/brewwery/releases/tag/v1.2.0).

@@ -111,14 +111,16 @@ final class HomebrewDetectorTests: XCTestCase {
         XCTAssertNil(stored)
     }
 
-    func testDropsAStoredPathThatNoLongerValidates() async {
+    func testKeepsMissingStoredPathToPreventUnconfirmedFallback() async {
         let detector = HomebrewDetector()
 
         let validation = await detector.applyStoredCustomPath("/removed/brew")
 
         XCTAssertEqual(validation?.valid, false)
         let stored = await detector.currentCustomPath()
-        XCTAssertNil(stored)
+        XCTAssertEqual(stored, "/removed/brew")
+        do { _ = try await detector.installation(); XCTFail("Must explicitly reset an unavailable path") }
+        catch { XCTAssertEqual(error.code, .homebrewChanged) }
     }
 
     func testClearingTheCustomPathRemovesItFromTheCheckedList() async {
@@ -175,19 +177,19 @@ final class HomebrewDetectorTests: XCTestCase {
         XCTAssertEqual(detection.path, fake.executable.path)
     }
 
-    /// A saved custom path that has since been deleted must not strand the user: detection
-    /// falls back to the normal locations.
-    func testBrokenCustomPathFallsBackToTheStandardLocations() async {
+    func testBrokenCustomPathRequiresResetBeforeUsingAStandardLocation() async {
         let detector = HomebrewDetector(
             customPath: "/deleted/brew",
             candidatePaths: [fake.executable.path],
             environment: ["PATH": "/nonexistent"]
         )
 
-        let detection = await detector.detect()
-
-        XCTAssertTrue(detection.found)
-        XCTAssertEqual(detection.path, fake.executable.path)
-        XCTAssertEqual(detection.checkedPaths.first, "/deleted/brew")
+        let missing = await detector.detect()
+        XCTAssertNil(missing.path)
+        XCTAssertEqual(missing.error?.code, .homebrewChanged)
+        XCTAssertEqual(missing.checkedPaths.first, "/deleted/brew")
+        await detector.clearCustomPath()
+        let automatic = await detector.detect()
+        XCTAssertEqual(automatic.path, fake.executable.path)
     }
 }

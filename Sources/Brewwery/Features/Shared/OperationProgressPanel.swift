@@ -20,14 +20,29 @@ struct OperationProgressPanel: View {
         BrewweryCard {
             VStack(alignment: .leading, spacing: Metrics.rowSpacing) {
                 header(progress)
-                metadata(progress)
-                progressBar(progress)
-                output(progress)
+                if let results = progress.selectedUpgradeResults {
+                    SelectedUpgradeResultsList(results: results)
+                } else {
+                    metadata(progress)
+                    progressBar(progress)
+                    output(progress)
+                }
 
                 if let error = progress.error {
                     Text(error.friendlyMessage)
                         .font(BrewweryFont.body)
                         .foregroundStyle(progress.status == .cancelled ? BrewweryColor.accent : BrewweryColor.danger)
+                }
+                if progress.selectedUpgradeResults != nil {
+                    DisclosureGroup("Last command output") {
+                        VStack(alignment: .leading, spacing: Metrics.tightSpacing) {
+                            Text(verbatim: progress.command)
+                                .font(BrewweryFont.monoCaption)
+                                .textSelection(.enabled)
+                            output(progress)
+                        }
+                    }
+                    .id(progress.id)
                 }
             }
         }
@@ -38,14 +53,20 @@ struct OperationProgressPanel: View {
             StatusGlyph(status: progress.status)
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(title(for: progress.status))
+                Text(progress.selectedUpgradeResults == nil ? title(for: progress.status) : "Selected upgrade results")
                     .font(BrewweryFont.controlLabel)
                     .foregroundStyle(BrewweryColor.foreground)
-                Text(progress.command)
-                    .font(BrewweryFont.monoCaption)
-                    .foregroundStyle(BrewweryColor.mutedForeground)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+                if let results = progress.selectedUpgradeResults {
+                    Text("\(results.count) selected")
+                        .font(BrewweryFont.caption)
+                        .foregroundStyle(BrewweryColor.mutedForeground)
+                } else {
+                    Text(progress.command)
+                        .font(BrewweryFont.monoCaption)
+                        .foregroundStyle(BrewweryColor.mutedForeground)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
             }
 
             Spacer(minLength: Metrics.tightSpacing)
@@ -76,10 +97,52 @@ struct OperationProgressPanel: View {
                 }
                 Button("Dismiss") { brewwery.operations.clear() }
                     .brewweryButton(.ghost, height: Metrics.compactControlHeight)
+                    .disabled(brewwery.operations.isRunning)
             }
         }
     }
 
+}
+
+struct SelectedUpgradeResultsList: View {
+    let results: [SelectedUpgradeResult]
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(spacing: Metrics.tightSpacing) {
+                ForEach(results) { row in
+                    HStack(spacing: Metrics.tightSpacing) {
+                        Text(verbatim: row.displayName)
+                            .font(BrewweryFont.controlLabel)
+                        BrewweryBadge.kind(row.package.kind)
+                        Spacer(minLength: Metrics.tightSpacing)
+                        switch row.outcome {
+                        case .updated(let from, let to):
+                            Text("Updated: \(from.joined(separator: ", ")) → \(to)")
+                                .foregroundStyle(BrewweryColor.success)
+                        case .unchanged(let versions):
+                            Text("Unchanged: \(versions.joined(separator: ", "))")
+                        case .notRun:
+                            Text("Not run")
+                        case .unverified:
+                            Text("Could not verify")
+                                .foregroundStyle(BrewweryColor.warning)
+                        }
+                    }
+                    .font(BrewweryFont.body)
+                    .accessibilityElement(children: .combine)
+                }
+            }
+            .padding(Metrics.tightSpacing)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(maxHeight: 192)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+}
+
+extension OperationProgressPanel {
     private func metadata(_ progress: OperationProgress) -> some View {
         HStack(alignment: .top, spacing: Metrics.cardSpacing) {
             MetaColumn(label: "Target", value: Text(verbatim: progress.target ?? progress.command))
@@ -127,7 +190,7 @@ struct OperationProgressPanel: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     if progress.lines.isEmpty {
-                        Text("Waiting for Homebrew output...")
+                        Text(progress.status == .running ? LocalizedStringResource("Waiting for Homebrew output...") : "No command output")
                             .font(BrewweryFont.monoCaption)
                             .foregroundStyle(BrewweryColor.mutedForeground)
                     }

@@ -10,6 +10,14 @@ final class ServicesModel {
     private(set) var error: BrewweryError?
 
     private let client: HomebrewClient
+    private var generation = 0
+
+    func invalidate() {
+        generation += 1
+        services = []
+        isLoading = false
+        error = nil
+    }
 
     init(client: HomebrewClient) {
         self.client = client
@@ -25,14 +33,17 @@ final class ServicesModel {
     }
 
     func refresh() async {
+        generation += 1
+        let request = generation
         isLoading = true
         error = nil
-        defer { isLoading = false }
+        defer { if generation == request { isLoading = false } }
 
         do {
-            services = try await client.services()
+            let fresh = try await client.services()
+            if generation == request { services = fresh }
         } catch {
-            self.error = error
+            if generation == request { self.error = error }
         }
     }
 }

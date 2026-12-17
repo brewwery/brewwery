@@ -9,6 +9,9 @@ import Foundation
 /// Package homepages come from Homebrew rather than from this list, so they are validated
 /// separately by `isSafeHomepage(_:)`.
 public enum ExternalLinkPolicy {
+    /// Match the whole link, never a different recipient or a preset amount.
+    public static let donationURL = "https://paypal.me/UmidM"
+
     struct AllowedTarget: Sendable {
         /// Exact hostname match. No wildcards.
         let host: String
@@ -32,6 +35,7 @@ public enum ExternalLinkPolicy {
     ]
 
     public static func isAllowed(_ rawURL: String) -> Bool {
+        if rawURL == donationURL { return true }
         guard let url = URL(string: rawURL), let host = url.host() else { return false }
         guard url.scheme == "https" else { return false }
         if host == "github.com", url.path() == "/madeburo", url.user == nil, url.password == nil { return true }

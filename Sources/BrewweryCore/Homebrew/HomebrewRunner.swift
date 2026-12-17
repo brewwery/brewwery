@@ -65,7 +65,7 @@ public actor HomebrewRunner {
         try reserve(command, id: id)
         defer { forget(id) }
         try checkCancellation()
-        let executable = try await detector.executableURL()
+        let executable = try await resolve(command)
         try checkCancellation()
 
         Log.homebrew.debug("run brew \(arguments.first ?? "", privacy: .public)")
@@ -136,7 +136,7 @@ public actor HomebrewRunner {
         var started = false
         defer { if !started { forget(id) } }
         try checkCancellation()
-        let executable = try await detector.executableURL()
+        let executable = try await resolve(command)
         try checkCancellation()
         let displayCommand = command.displayCommand()
 
@@ -280,13 +280,30 @@ public actor HomebrewRunner {
         try journal?.acknowledge(id)
     }
 
-    private func spawn(_ command: HomebrewCommand, id: UUID, recordHistory: Bool, executable: URL,
+    private struct Executable {
+        let path: String
+        let installation: HomebrewInstallation?
+    }
+
+    private func resolve(_ command: HomebrewCommand) async throws(BrewweryError) -> Executable {
+        if command.isMutation || HomebrewInstallation.expected != nil {
+            let installation = try await detector.installation()
+            return Executable(path: installation.executable, installation: installation)
+        }
+        return Executable(path: try await detector.executableURL().path, installation: nil)
+    }
+
+    private func spawn(_ command: HomebrewCommand, id: UUID, recordHistory: Bool, executable: Executable,
                        arguments: [String]) throws(BrewweryError) -> ChildProcess {
-        guard command.isMutation, let journal else {
+        guard command.isMutation else {
             return try ChildProcess.spawn(executablePath: executable.path, arguments: arguments, environment: environment)
         }
+        guard let installation = executable.installation else { throw .homebrewChanged }
+        guard let journal else {
+            return try ChildProcess.spawn(executablePath: installation.executable, arguments: arguments, environment: environment)
+        }
         do {
-            let (child, acquired) = try journal.start(command, id: id, executable: executable.path,
+            let (child, acquired) = try journal.start(command, id: id, installation: installation,
                                                       arguments: arguments, environment: environment)
             lease = acquired
             holdForHistory = recordHistory
