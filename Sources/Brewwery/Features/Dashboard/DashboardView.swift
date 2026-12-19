@@ -154,6 +154,8 @@ struct DashboardView: View {
 
                 if updates.error != nil, !system.isHomebrewMissing {
                     InlineErrorView(message: "Failed to load updates")
+                } else if !updates.isLoading, updates.count == 0, updates.ignoredCount > 0 {
+                    EmptyLine(text: "No active updates")
                 } else if !updates.isLoading, updates.updates.isEmpty {
                     EmptyLine(text: "Everything is up to date")
                 } else if updates.isLoading, updates.updates.isEmpty {

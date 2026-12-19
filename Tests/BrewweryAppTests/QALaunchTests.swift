@@ -23,7 +23,7 @@ final class QALaunchTests: XCTestCase {
             UserDefaults.standard.removePersistentDomain(forName: profile.preferencesSuite)
             try? FileManager.default.removeItem(at: profile.directory)
         }
-        let first = profile.makeEnvironment()
+        let first = await profile.makeEnvironment()
         XCTAssertTrue(first.history.entries.isEmpty)
         XCTAssertTrue(first.favorites.favorites.isEmpty)
         XCTAssertEqual(first.settings.theme, .dark)
@@ -34,7 +34,7 @@ final class QALaunchTests: XCTestCase {
         let saved = await first.flushPersistence()
         XCTAssertTrue(saved)
 
-        let second = profile.makeEnvironment()
+        let second = await profile.makeEnvironment()
         XCTAssertEqual(second.settings.theme, .light)
         XCTAssertTrue(second.favorites.isFavorite(name: "redis", kind: .formula))
         XCTAssertEqual(second.history.entries.first?.title, "QA restart")

@@ -30,7 +30,7 @@ final class InterruptedOperationTests: XCTestCase {
         guard let path = ProcessInfo.processInfo.environment[Self.fixtureKey] else { return }
         let root = URL(fileURLWithPath: path, isDirectory: true)
         let command = try String(contentsOf: root.appendingPathComponent("scenario"), encoding: .utf8)
-        let app = try environment(root)
+        let app = try await environment(root)
         if command == "saved" || command == "unsaved" {
             let id = UUID()
             _ = try await app.operations.runBuffered(.update, historyID: id)
@@ -95,7 +95,7 @@ final class InterruptedOperationTests: XCTestCase {
             try Data().write(to: release)
             try await wait { kill(brewPID, 0) != 0 && errno == ESRCH }
         }
-        let reopened = try environment(root)
+        let reopened = try await environment(root)
         await reopened.prepare()
         XCTAssertTrue(reopened.history.entries.isEmpty)
         if !releaseBeforeReopen {
@@ -128,7 +128,7 @@ final class InterruptedOperationTests: XCTestCase {
         } catch { XCTAssertEqual(error.code, .operationRecoveryRequired) }
         await reopened.reviewInterruption()
         XCTAssertEqual(reopened.recovery, .none)
-        let nextLaunch = try environment(root)
+        let nextLaunch = try await environment(root)
         await nextLaunch.prepare()
         XCTAssertEqual(nextLaunch.recovery, .none)
         XCTAssertEqual(nextLaunch.history.entries.map(\.status), [.interrupted])
@@ -167,7 +167,7 @@ final class InterruptedOperationTests: XCTestCase {
         try await wait { FileManager.default.fileExists(atPath: root.appendingPathComponent("returned").path) }
         XCTAssertEqual(kill(owner.processIdentifier, SIGKILL), 0)
         owner.waitUntilExit()
-        let reopened = try environment(root)
+        let reopened = try await environment(root)
         await reopened.checkInterruption()
         if saved {
             XCTAssertEqual(reopened.recovery, .none)
@@ -196,14 +196,15 @@ final class InterruptedOperationTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: url), contents)
     }
 
-    private func environment(_ root: URL) throws -> AppEnvironment {
+    private func environment(_ root: URL) async throws -> AppEnvironment {
         let settings = SettingsStore(defaults: try XCTUnwrap(UserDefaults(suiteName: root.lastPathComponent)))
         let brew = root.appendingPathComponent("brew").path
         settings.customHomebrewPath = brew
         let detector = HomebrewDetector(customPath: brew, candidatePaths: [], environment: ["PATH": root.path])
-        return AppEnvironment(client: HomebrewClient(detector: detector, journal: MutationJournal(directory: root)),
+        return await AppEnvironment(client: HomebrewClient(detector: detector, journal: MutationJournal(directory: root)),
                               settings: settings, history: HistoryStore(directory: root),
-                              favorites: FavoritesStore(directory: root), updateDriver: nil)
+                              favorites: FavoritesStore(directory: root), ignoredUpdates: IgnoredUpdateStore(directory: root),
+                              updateDriver: nil)
     }
 
     private func wait(_ predicate: () async -> Bool) async throws {

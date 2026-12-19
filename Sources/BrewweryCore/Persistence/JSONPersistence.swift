@@ -14,24 +14,32 @@ final class JSONPersistence<Value: Codable & Sendable> {
     @ObservationIgnored private let write: @Sendable (Value) async throws -> Void
     @ObservationIgnored private var pending: Value?
     @ObservationIgnored private var saveTask: Task<Void, Never>?
+    @ObservationIgnored private var revision = 0
 
     init(store: JSONFileStore<Value>, write: (@Sendable (Value) async throws -> Void)? = nil) {
         self.store = store
         self.write = write ?? { try await store.save($0) }
     }
 
-    func load() -> Value? {
+    /// Nil means the read failed or was superseded. A missing file is a valid empty store.
+    func load(default empty: Value, normalize: @escaping @Sendable (Value) -> Value = { $0 }) async -> Value? {
+        guard !hasUnsavedChanges else { return nil }
+        revision += 1
+        let started = revision
         do {
-            let value = try store.load()
+            let value = try await store.load(normalize: normalize)
+            guard revision == started else { return nil }
             error = nil
-            return value
+            return value ?? empty
         } catch {
+            guard revision == started else { return nil }
             self.error = error.localizedDescription
             return nil
         }
     }
 
     func save(_ value: Value) {
+        revision += 1
         pending = value
         hasUnsavedChanges = true
         guard saveTask == nil else { return }

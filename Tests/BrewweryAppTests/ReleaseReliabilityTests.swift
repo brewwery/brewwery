@@ -6,7 +6,7 @@ import XCTest
 @MainActor
 final class ReleaseReliabilityTests: XCTestCase {
     func testFailedPartialInstallRefreshesInstalledPackages() async throws {
-        let harness = try AppTestHarness(overrides: """
+        let harness = try await AppTestHarness(overrides: """
         if [ "$1" = install ]; then
           /usr/bin/touch "${0%/*}/partially-installed"
           echo "Failed after installing a dependency" >&2
@@ -27,7 +27,7 @@ final class ReleaseReliabilityTests: XCTestCase {
     }
 
     func testCallerCancellationStillRefreshesPartiallyInstalledPackages() async throws {
-        let harness = try AppTestHarness(overrides: """
+        let harness = try await AppTestHarness(overrides: """
         if [ "$1" = install ]; then
           /usr/bin/touch "${0%/*}/partially-installed"
           /bin/sleep 120 &
@@ -56,11 +56,15 @@ final class ReleaseReliabilityTests: XCTestCase {
     }
 
     func testMetadataAndTapsCannotBypassAnActiveStreamingMutation() async throws {
-        let harness = try AppTestHarness()
+        let harness = try await AppTestHarness()
         addTeardownBlock { await harness.tearDown() }
         let app = harness.environment
-        let task = Task { await app.upgradeAllPackages() }
-        _ = await harness.fake.waitForGrandchildPID()
+        try harness.fake.setOutdated(formulae: ["wget"])
+        await app.updates.refresh()
+        let all = try XCTUnwrap(app.updates.upgradeAllForConfirmation())
+        let task = Task { await app.upgradeSelected(all) }
+        let child = await harness.fake.waitForGrandchildPID()
+        XCTAssertNotNil(child)
         await app.refreshHomebrewMetadata()
         XCTAssertEqual(app.history.entries.first?.error?.code, .operationInProgress)
         await app.performTapAction(.tap, name: "owner/repo")

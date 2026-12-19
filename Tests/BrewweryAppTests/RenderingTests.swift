@@ -16,7 +16,7 @@ final class RenderingTests: XCTestCase {
     private var app: AppEnvironment { harness.environment }
 
     override func setUp() async throws {
-        harness = try AppTestHarness()
+        harness = try await AppTestHarness()
         await app.prepare()
         await harness.assertUsingDouble()
     }
@@ -46,9 +46,10 @@ final class RenderingTests: XCTestCase {
         // A regular file where a storage directory should be makes writes fail reliably.
         let blocked = harness.fake.directory.appendingPathComponent("blocked-state")
         try Data("blocked".utf8).write(to: blocked)
-        let favorites = FavoritesStore(directory: blocked)
+        let favorites = await FavoritesStore(directory: blocked)
         favorites.add(name: "redis", kind: .formula)
-        let environment = AppEnvironment(client: app.client, settings: app.settings, history: app.history, favorites: favorites, updateDriver: nil)
+        let environment = AppEnvironment(client: app.client, settings: app.settings, history: app.history,
+                                         favorites: favorites, ignoredUpdates: app.ignoredUpdates, updateDriver: nil)
         for appearance in [NSAppearance.Name.darkAqua, .aqua] {
             let theme = appearance == .darkAqua ? "dark" : "light"
             let window = try await harness.host(RootView().environment(environment), appearance: appearance)
@@ -125,7 +126,8 @@ final class RenderingTests: XCTestCase {
             ),
             settings: SettingsStore(defaults: try XCTUnwrap(UserDefaults(suiteName: suite))),
             history: app.history,
-            favorites: app.favorites
+            favorites: app.favorites,
+            ignoredUpdates: app.ignoredUpdates
         )
         await missing.prepare()
         XCTAssertTrue(missing.system.isHomebrewMissing)

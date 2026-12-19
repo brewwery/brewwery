@@ -7,7 +7,7 @@ import XCTest
 @MainActor
 final class ViewportAndCheckTests: XCTestCase {
     func testDrawerFillsTheViewportAndScrollsToItsLastAction() async throws {
-        let host = try AppTestHarness()
+        let host = try await AppTestHarness()
         addTeardownBlock { await host.tearDown() }
         let cask = Cask(token: "gcloud-cli")
         let size = CGSize(width: 840, height: 576)
@@ -43,7 +43,7 @@ final class ViewportAndCheckTests: XCTestCase {
     }
 
     func testManualCheckSpansBothCommandsKeepsRowsAndIgnoresRepeatedClicks() async throws {
-        let host = try AppTestHarness(overrides: #"""
+        let host = try await AppTestHarness(overrides: #"""
         dir=$(/usr/bin/dirname "$0")
         wait_for() {
           i=0
@@ -90,7 +90,7 @@ final class ViewportAndCheckTests: XCTestCase {
     }
 
     func testMetadataErrorAllowsAnotherCheck() async throws {
-        let host = try AppTestHarness(overrides: #"if [ "$1" = update ]; then echo offline >&2; exit 1; fi"#)
+        let host = try await AppTestHarness(overrides: #"if [ "$1" = update ]; then echo offline >&2; exit 1; fi"#)
         addTeardownBlock { await host.tearDown() }
         try host.fake.setOutdated()
         for attempt in 1...2 {

@@ -13,7 +13,6 @@ struct UpdatesView: View {
     private enum Pending: Equatable {
         case upgradeOne(PackageReference)
         case upgradeSelected(UpgradeSelection)
-        case upgradeAll
         case metadata
         case unpin(String)
     }
@@ -23,7 +22,8 @@ struct UpdatesView: View {
 
     private var updates: UpdatesModel { brewwery.updates }
     private var isChecking: Bool { brewwery.homebrewCheckPhase != nil }
-    private var isBusy: Bool { updates.isLoading || isChecking || brewwery.operations.isRunning }
+    private var isBusy: Bool { updates.isLoading || isChecking || brewwery.operations.isRunning || updates.isCheckingRemaining }
+    private var rulesUnavailable: Bool { brewwery.ignoredUpdates.persistenceError != nil }
 
     var body: some View {
         PageScrollView {
@@ -41,7 +41,8 @@ struct UpdatesView: View {
     }
 
     private var header: some View {
-        PageHeader(title: "Updates", subtitle: subtitle) {
+        @Bindable var updates = brewwery.updates
+        return PageHeader(title: "Updates", subtitle: subtitle, filter: $updates.query, filterPlaceholder: "Filter updates...") {
             ActionButton(title: "Refresh list", systemImage: "arrow.clockwise",
                          isBusy: updates.isLoading && !isChecking && updates.lastChecked != nil) {
                 Task { await updates.refresh() }
@@ -62,15 +63,11 @@ struct UpdatesView: View {
             .disabled(isBusy)
 
             ActionButton(title: "Upgrade all", systemImage: "arrow.down.circle", variant: .primary) {
-                pending = .upgradeAll
-                confirmation = ConfirmationRequest(
-                    title: "Upgrade all packages?",
-                    message: "Brewwery will run Homebrew's allowlisted upgrade command for all outdated packages.",
-                    note: updates.pinnedCount > 0 ? "Pinned formulae are skipped." : nil,
-                    confirmLabel: "Upgrade"
-                )
+                guard let selection = updates.upgradeAllForConfirmation() else { return }
+                pending = .upgradeSelected(selection)
+                confirmation = .upgradeSelection(selection, all: true)
             }
-            .disabled(isBusy || updates.count == 0 || !updates.selectedIDs.isEmpty)
+            .disabled(isBusy || !updates.canUpgradeAll)
         }
     }
 
@@ -83,13 +80,16 @@ struct UpdatesView: View {
             return "Check installed formulae and casks for updates."
         }
         let time = checked.formatted(date: .omitted, time: .shortened)
+        if updates.count == 0 && updates.ignoredCount > 0 {
+            return "No active updates · checked \(time)"
+        }
         return updates.count == 0 ? "Up to date · checked \(time)" : "\(updates.count) outdated · checked \(time)"
     }
 
     private var summaryCaption: Text {
-        let base = Text("The Dock badge, the sidebar and the status bar show this same total. Brewwery re-reads it in the background every 30 minutes and never upgrades anything on its own.")
+        let base = Text("The Dock badge, sidebar and status bar show this total. Background checks never upgrade packages.")
         let pinned = updates.pinnedCount
-        guard pinned > 0 else { return base }
+        guard pinned > 0, updates.filter != .ignored else { return base }
         return base + Text(verbatim: " ") + Text("\(pinned) pinned formulae are listed below but not counted.")
     }
 
@@ -112,7 +112,9 @@ struct UpdatesView: View {
 
     @ViewBuilder
     private var content: some View {
-        if updates.isLoading && updates.lastChecked == nil {
+        if rulesUnavailable {
+            StatePanel(title: "Could not verify ignored updates")
+        } else if updates.isLoading && updates.lastChecked == nil {
             StatePanel(title: "Loading updates...", kind: .loading)
         } else if let error = updates.error {
             if error.code == .homebrewNotFound {
@@ -127,20 +129,47 @@ struct UpdatesView: View {
                     Button("Retry") { Task { await updates.refresh() } }.brewweryButton()
                 }
             }
+        } else if updates.updates.isEmpty && !updates.isReviewingRemaining {
+            StatePanel(title: "Everything is up to date")
         } else {
-            if updates.updates.isEmpty {
-                StatePanel(title: "Everything is up to date")
-            }
-
-            if !updates.updates.isEmpty {
-                selectionToolbar
+            filterBar
+            if updates.reviewIsEmpty {
+                StatePanel(title: "No matching updates remain")
+            } else if updates.filter == .ignored && updates.ignoredCount == 0 {
+                StatePanel(title: "No ignored updates")
+            } else if updates.visibleUpdates.isEmpty {
+                StatePanel(title: "No updates match this filter")
+            } else {
+                if updates.filter != .pinned && updates.filter != .ignored { selectionToolbar }
                 table
             }
         }
     }
 
+    private var filterBar: some View {
+        @Bindable var updates = brewwery.updates
+        return HStack(spacing: Metrics.rowSpacing) {
+            if updates.isReviewingRemaining {
+                Label("Remaining updates", systemImage: "checklist")
+                    .font(BrewweryFont.controlLabel)
+                Spacer()
+                Button("Show all updates") { updates.showAllUpdates() }
+                    .brewweryButton(.ghost, height: Metrics.compactControlHeight)
+            } else {
+                BrewweryTabs(
+                    options: UpdatesModel.Filter.allCases.map { ($0, $0.label(ignoredCount: updates.ignoredCount)) },
+                    selection: $updates.filter
+                )
+            }
+        }
+        .disabled(isBusy)
+    }
+
     private var selectionToolbar: some View {
         HStack(spacing: Metrics.rowSpacing) {
+            Button("Select all visible") { updates.selectAllVisible() }
+                .brewweryButton(.secondary, height: Metrics.compactControlHeight)
+                .disabled(!updates.canSelectAll)
             Text("\(updates.selectedIDs.count) selected")
                 .font(BrewweryFont.controlLabel)
             if !updates.selectedIDs.isEmpty {
@@ -161,20 +190,22 @@ struct UpdatesView: View {
     private var table: some View {
         BrewweryTable(
             accessibilityLabel: "Outdated packages",
-            items: updates.updates,
+            items: updates.visibleUpdates,
             columns: [
                 TableColumnSpec("Package", width: .flexible(minimum: 180, weight: 2)) { update in
                     HStack(spacing: Metrics.tightSpacing) {
-                        Toggle(isOn: Binding(
-                            get: { updates.selectedIDs.contains(update.id) },
-                            set: { updates.setSelected($0, for: update) }
-                        )) {
-                            if update.kind == .formula { Text("Select formula \(update.name)") }
-                            else { Text("Select cask \(update.name)") }
+                        if updates.filter != .ignored {
+                            Toggle(isOn: Binding(
+                                get: { updates.selectedIDs.contains(update.id) },
+                                set: { updates.setSelected($0, for: update) }
+                            )) {
+                                if update.kind == .formula { Text("Select formula \(update.name)") }
+                                else { Text("Select cask \(update.name)") }
+                            }
+                            .toggleStyle(.checkbox)
+                            .labelsHidden()
+                            .disabled(isBusy || update.pinned == true)
                         }
-                        .toggleStyle(.checkbox)
-                        .labelsHidden()
-                        .disabled(isBusy || update.pinned == true)
                         VStack(alignment: .leading, spacing: 4) {
                             Text(update.name)
                                 .font(BrewweryFont.controlLabel)
@@ -203,32 +234,31 @@ struct UpdatesView: View {
                 TableColumnSpec("Kind", width: .fixed(112)) { update in
                     BrewweryBadge.kind(update.kind)
                 },
-                TableColumnSpec("Status", width: .fixed(112)) { update in
-                    if update.pinned == true {
+                TableColumnSpec("Status", width: .fixed(updates.filter == .ignored ? 152 : 112)) { update in
+                    switch updates.rule(for: update) {
+                    case .version:
+                        BrewweryBadge(text: "Ignored", tone: .neutral)
+                    case .snoozed(let until):
+                        VStack(alignment: .leading, spacing: 2) {
+                            BrewweryBadge(text: "Snoozed", tone: .neutral)
+                            ViewThatFits(in: .horizontal) {
+                                Text(until, format: .dateTime.month(.abbreviated).day().hour().minute())
+                                Text(until, format: .dateTime.month(.abbreviated).day())
+                            }
+                            .font(BrewweryFont.caption)
+                            .foregroundStyle(BrewweryColor.mutedForeground)
+                            .lineLimit(1)
+                            .accessibilityLabel(until.formatted())
+                        }
+                        .help(until.formatted())
+                    case nil where update.pinned == true:
                         BrewweryBadge(text: "Pinned", tone: .neutral)
                             .help("Held with brew pin — not counted, and skipped by Upgrade all")
-                    } else {
+                    case nil:
                         BrewweryBadge(text: "Outdated", tone: .warning)
                     }
-                },
-                TableColumnSpec("Actions", width: .fixed(160), alignment: .trailing) { update in
-                    // Homebrew refuses to upgrade a pinned formula, so offer what does work.
-                    if update.pinned == true {
-                        Button("Unpin") {
-                            pending = .unpin(update.name)
-                            confirmation = .pin(update.name, pinned: false)
-                        }
-                        .brewweryButton(.ghost, height: Metrics.compactControlHeight)
-                        .disabled(isBusy)
-                    } else {
-                        Button("Upgrade") {
-                            request(upgrade: update)
-                        }
-                        .brewweryButton(.secondary, height: Metrics.compactControlHeight)
-                        .disabled(isBusy)
-                    }
                 }
-            ],
+            ] + (updates.isReviewingRemaining ? [] : [actionsColumn]),
             rowHeight: 64,
             maxHeight: 560,
             activatesOnRowClick: false,
@@ -236,6 +266,57 @@ struct UpdatesView: View {
                 if !isBusy { updates.setSelected(!updates.selectedIDs.contains(row.id), for: row) }
             }
         )
+    }
+
+    private var actionsColumn: TableColumnSpec<OutdatedPackage> {
+        TableColumnSpec("Actions", width: .fixed(168), alignment: .trailing) { update in
+            if updates.filter == .ignored {
+                Button("Restore") { updates.setVisibility(.restore, for: update) }
+                    .brewweryButton(.secondary, height: Metrics.compactControlHeight)
+                    .disabled(isBusy)
+            } else if update.pinned == true {
+                Button("Unpin") {
+                    pending = .unpin(update.name)
+                    confirmation = .pin(update.name, pinned: false)
+                }
+                .brewweryButton(.ghost, height: Metrics.compactControlHeight)
+                .disabled(isBusy)
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: Metrics.tightSpacing) {
+                        Button("Upgrade") { request(upgrade: update) }
+                            .brewweryButton(.secondary, height: Metrics.compactControlHeight)
+                        updateMenu(for: update)
+                    }
+                    updateMenu(for: update, includeUpgrade: true)
+                }
+                .disabled(isBusy)
+            }
+        }
+    }
+
+    private func updateMenu(for update: OutdatedPackage, includeUpgrade: Bool = false) -> some View {
+        Menu {
+            if includeUpgrade {
+                Button("Upgrade", systemImage: "arrow.down.circle") { request(upgrade: update) }
+                Divider()
+            }
+            Button("Ignore this version", systemImage: "eye.slash") {
+                updates.setVisibility(.ignoreVersion, for: update)
+            }
+            .disabled(update.latestVersion?.isEmpty != false)
+            Button("Snooze for 7 days", systemImage: "clock") {
+                updates.setVisibility(.snooze, for: update)
+            }
+        } label: {
+            Label("Update actions for \(update.name)", systemImage: "ellipsis")
+                .labelStyle(.iconOnly)
+                .frame(width: 28, height: Metrics.compactControlHeight)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("Update actions for \(update.name)")
     }
 
     private func request(upgrade update: OutdatedPackage) {
@@ -253,7 +334,6 @@ struct UpdatesView: View {
         switch action {
         case .upgradeOne(let reference): await brewwery.upgradePackage(reference)
         case .upgradeSelected(let selection): await brewwery.upgradeSelected(selection)
-        case .upgradeAll: await brewwery.upgradeAllPackages()
         case .metadata: await brewwery.refreshHomebrewMetadata()
         case .unpin(let name): await brewwery.setPinned(false, formula: name)
         }
@@ -261,11 +341,13 @@ struct UpdatesView: View {
 }
 
 extension ConfirmationRequest {
-    static func upgradeSelection(_ selection: UpgradeSelection) -> Self {
-        Self(title: "Upgrade selected packages?",
+    static func upgradeSelection(_ selection: UpgradeSelection, all: Bool = false) -> Self {
+        Self(title: all ? "Upgrade all available packages?" : "Upgrade selected packages?",
              message: "Selected packages: \(selection.items.count)",
              commands: selection.commands.map { $0.displayCommand() },
-             note: "Homebrew may also update dependencies or packages that depend on them.",
-             confirmLabel: "Upgrade selected")
+             note: all
+                 ? "Pinned and ignored packages are not selected. Homebrew may still update dependencies or dependents."
+                 : "Homebrew may also update dependencies or packages that depend on them.",
+             confirmLabel: all ? "Upgrade all" : "Upgrade selected")
     }
 }

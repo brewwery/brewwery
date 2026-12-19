@@ -65,6 +65,30 @@ extension AppEnvironment {
         )
     }
 
+    var canReviewRemaining: Bool {
+        !isPreparing && !isReviewing && recovery == .none && !operations.isRunning
+            && homebrewCheckPhase == nil && !updates.isCheckingRemaining && ignoredUpdates.persistenceError == nil
+    }
+
+    func reviewRemaining(_ remaining: RemainingUpgrade) async {
+        guard canReviewRemaining else { return }
+        let page = state.page
+        let refreshed = await updates.reviewRemaining(remaining)
+        guard !Task.isCancelled, state.page == page else { return }
+        guard refreshed else {
+            state.show(Toast(tone: .error, title: "Selection could not be verified",
+                             description: updates.error.map { "\($0.friendlyMessage)" }))
+            return
+        }
+        guard !updates.selectedIDs.isEmpty else {
+            state.show(Toast(tone: .info, title: "No matching updates remain",
+                             description: "Review the updated list before trying again."))
+            return
+        }
+        operations.clear()
+        state.select(.updates)
+    }
+
     func upgradeSelected(_ selection: UpgradeSelection) async {
         await HomebrewInstallation.$expected.withValue(selection.installation) {
             await runSelection(selection)
@@ -102,33 +126,17 @@ extension AppEnvironment {
             }
             // A failing command can already have upgraded some names. Read the actual state once.
             let inventory = await self.invalidateAfterPackageChange()
-            self.operations.finishUpgradeSelection(id, items: selection.items,
+            self.operations.finishUpgradeSelection(id, installation: selection.installation, items: selection.items,
                                                   formulae: inventory.formulae, casks: inventory.casks)
-            if let lastReceipt, let results = self.operations.progress?.selectedUpgradeResults {
-                self.history.recordUpgradeResults(results, commands: receipts, last: lastReceipt)
+            if let lastReceipt, let progress = self.operations.progress, let results = progress.selectedUpgradeResults {
+                self.history.recordUpgradeResults(results, selectionID: id, commands: receipts, last: lastReceipt,
+                                                  remaining: progress.remainingUpgrade)
                 _ = await self.history.flushPersistence()
             }
         }
         if !admitted {
             state.show(Toast(tone: .info, title: "Another Homebrew operation is running", description: "Try again when it finishes."))
         }
-    }
-
-    func upgradeAllPackages() async {
-        await runOperation(
-            .upgradeAll,
-            kind: .upgrade,
-            historyKind: .upgrade,
-            target: nil,
-            successTitle: "Upgraded all outdated packages",
-            failureTitle: { error in
-                switch error.code {
-                case .operationCancelled: "Cancelled upgrade of all packages"
-                case .operationTimeout: "Upgrade timed out for all packages"
-                default: "Failed to upgrade all packages"
-                }
-            }
-        )
     }
 
     /// `brew update` — refreshes Homebrew's metadata only. Never confused with upgrading

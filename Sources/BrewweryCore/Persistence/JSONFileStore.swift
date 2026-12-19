@@ -2,6 +2,12 @@ import Foundation
 
 private enum JSONFileIO {
     static let queue = DispatchQueue(label: "com.brewwery.json-persistence", qos: .utility)
+
+    static func run<T: Sendable>(_ work: @escaping @Sendable () throws -> T) async throws -> T {
+        try await withCheckedThrowingContinuation { continuation in
+            queue.async { continuation.resume(with: Result { try work() }) }
+        }
+    }
 }
 
 /// `~/Library/Application Support/Brewwery/`, the native equivalent of the Electron
@@ -22,9 +28,11 @@ struct JSONFileStore<Value: Codable & Sendable>: Sendable {
         self.url = directory.appendingPathComponent(fileName)
     }
 
-    func load() throws -> Value? {
-        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
-        return try decode(Data(contentsOf: url))
+    func load(normalize: @escaping @Sendable (Value) -> Value = { $0 }) async throws -> Value? {
+        try await JSONFileIO.run {
+            guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+            return try normalize(decode(Data(contentsOf: url)))
+        }
     }
 
     private func decode(_ data: Data) throws -> Value {
@@ -34,16 +42,7 @@ struct JSONFileStore<Value: Codable & Sendable>: Sendable {
     }
 
     func save(_ value: Value) async throws {
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
-            JSONFileIO.queue.async {
-                do {
-                    try write(value)
-                    continuation.resume()
-                } catch {
-                    continuation.resume(throwing: error)
-                }
-            }
-        }
+        try await JSONFileIO.run { try write(value) }
     }
 
     private func write(_ value: Value) throws {

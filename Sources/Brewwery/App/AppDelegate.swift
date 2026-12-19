@@ -1,6 +1,7 @@
 import AppKit
 import BrewweryCore
 import SwiftUI
+import UserNotifications
 
 /// AppKit-level behaviour SwiftUI does not express: the Dock badge, the menu-bar status
 /// item, the About panel contents and the ⌃C window-centring gesture.
@@ -14,10 +15,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var aboutPanelOptions: [NSApplication.AboutPanelOptionKey: Any] = [:]
     private var terminationTask: Task<Void, Never>?
 
-    /// Background outdated check (`update-badge.ts`): every 30 min, on top of the load
-    /// `AppEnvironment.prepare()` already does at launch. It is read-only — it never
-    /// refreshes Homebrew metadata or mutates packages.
-    static let badgeInterval = Duration.seconds(30 * 60)
+    private var pendingUpdatesClick = false
+    private var openWindow: OpenWindowAction?
+
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        if SystemPackageNotifications.isAvailable {
+            UNUserNotificationCenter.current().delegate = self
+        }
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
@@ -42,7 +47,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// Called once the SwiftUI scene exists and the environment is available.
-    func configure(with environment: AppEnvironment) {
+    func configure(with environment: AppEnvironment, openWindow: OpenWindowAction) {
+        self.openWindow = openWindow
         guard self.environment == nil else { return }
         self.environment = environment
 
@@ -51,6 +57,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         startBackgroundOutdatedRefresh()
         observeOutdatedCount()
         configureMainWindow()
+        if pendingUpdatesClick { openNotifiedUpdates() }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
@@ -68,7 +75,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return .terminateCancel
         }
         guard terminationTask == nil else { return .terminateLater }
-        guard environment.history.hasUnsavedChanges || environment.favorites.hasUnsavedChanges else { return .terminateNow }
+        guard environment.isExportingHistory || environment.history.hasUnsavedChanges || environment.favorites.hasUnsavedChanges
+                || environment.ignoredUpdates.hasUnsavedChanges
+                || environment.packageNotifications.hasUnsavedChanges
+                || environment.packageNotifications.isDelivering else { return .terminateNow }
         terminationTask = Task {
             let saved = await environment.flushPersistence()
             let shouldQuit = saved || confirmDiscardingUnsavedChanges()
@@ -212,23 +222,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Re-reads the outdated list periodically. It writes into `UpdatesModel`, which every
     /// visible counter also reads, so the Dock badge cannot drift away from the window.
     private func startBackgroundOutdatedRefresh() {
-        badgeTask = Task { [weak self] in
+        guard let environment else { return }
+        let interval = withObservationTracking {
+            environment.settings.packageCheckInterval.duration
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.startBackgroundOutdatedRefresh() }
+        }
+        badgeTask?.cancel()
+        badgeTask = Task { [weak environment] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: Self.badgeInterval)
-                await self?.refreshOutdatedQuietly()
+                do { try await Task.sleep(for: interval) } catch { return }
+                guard let environment else { return }
+                await environment.refreshOutdatedInBackground()
             }
         }
     }
 
-    private func refreshOutdatedQuietly() async {
-        guard let environment,
-              !environment.system.isHomebrewMissing,
-              // Mid-upgrade the list is about to change anyway, and the operation's own
-              // refresh will report the result.
-              !environment.operations.isRunning
-        else { return }
-
-        await environment.updates.refresh(silently: true)
+    private func openNotifiedUpdates() {
+        // A notification can launch the app before SwiftUI has configured the window.
+        pendingUpdatesClick = environment == nil
+        guard let environment else { return }
+        environment.openNotifiedUpdates()
+        NSApp.activate(ignoringOtherApps: true)
+        openWindow?(id: "main")
     }
 
     /// Mirrors the count into the Dock and the menu bar whenever it — or the preference
@@ -256,5 +272,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     static func updatesMenuTitle(count: Int) -> String {
         count > 0 ? String(localized: "Check for updates (\(count))") : String(localized: "Check for updates")
+    }
+}
+
+extension AppDelegate: UNUserNotificationCenterDelegate {
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter, willPresent notification: UNNotification
+    ) async -> UNNotificationPresentationOptions {
+        notification.request.identifier == PackageNotifications.identifier ? [.banner, .list] : []
+    }
+
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse
+    ) async {
+        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
+              response.notification.request.identifier == PackageNotifications.identifier else { return }
+        await openNotifiedUpdates()
     }
 }

@@ -15,9 +15,9 @@ public final class FavoritesStore {
 
     private let persistence: JSONPersistence<[FavoritePackage]>
 
-    public init(fileName: String = "favorites.json", directory: URL? = nil) {
+    public init(fileName: String = "favorites.json", directory: URL? = nil) async {
         self.persistence = JSONPersistence(store: JSONFileStore(fileName: fileName, directory: directory ?? brewweryApplicationSupportDirectory()))
-        reload()
+        await reload()
     }
 
     public func isFavorite(name: String, kind: PackageKind) -> Bool {
@@ -47,13 +47,13 @@ public final class FavoritesStore {
         persist()
     }
 
-    public func retryPersistence() {
-        if hasUnsavedChanges { persist() } else { reload() }
+    public func retryPersistence() async {
+        guard persistenceError != nil else { return }
+        if hasUnsavedChanges { persist() } else { await reload() }
     }
 
-    private func reload() {
-        let loaded = persistence.load()
-        if persistence.error == nil { favorites = loaded ?? [] }
+    private func reload() async {
+        if let loaded = await persistence.load(default: []) { favorites = loaded }
     }
 
     private func persist() {

@@ -36,7 +36,7 @@ struct DemoLaunch {
         )
     }
 
-    func makeEnvironment() -> AppEnvironment {
+    func makeEnvironment() async -> AppEnvironment {
         let suite = "brewwery-demo-\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite) ?? .standard
         let settings = SettingsStore(defaults: defaults)
@@ -45,13 +45,14 @@ struct DemoLaunch {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent(suite, isDirectory: true)
 
-        let environment = AppEnvironment(
+        let environment = await AppEnvironment(
             client: HomebrewClient(
                 detector: HomebrewDetector(candidatePaths: [homebrewPath], environment: ["PATH": "/nonexistent"])
             ),
             settings: settings,
             history: HistoryStore(directory: directory),
             favorites: FavoritesStore(directory: directory),
+            ignoredUpdates: IgnoredUpdateStore(directory: directory),
             updateDriver: DemoUpdateDriver()
         )
         environment.system.displayedExecutableOverride = Self.displayedExecutable

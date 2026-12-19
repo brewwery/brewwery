@@ -12,6 +12,7 @@ public final class OperationProgress {
     public let timeoutSeconds: Int
     let selectionID: UUID?
     public internal(set) var selectedUpgradeResults: [SelectedUpgradeResult]?
+    public internal(set) var remainingUpgrade: RemainingUpgrade?
 
     public internal(set) var status: OperationStatus = .running
     public internal(set) var stdout: String = ""
@@ -101,11 +102,14 @@ public final class OperationCoordinator {
     }
 
     /// Only the batch's current panel may receive its result, using the inventory read after it stopped.
-    public func finishUpgradeSelection(_ id: UUID, items: [OutdatedPackage], formulae: [Formula]?, casks: [Cask]?) {
+    public func finishUpgradeSelection(_ id: UUID, installation: HomebrewInstallation, items: [OutdatedPackage],
+                                       formulae: [Formula]?, casks: [Cask]?) {
         guard activeSelection == id, let progress, progress.selectionID == id else { return }
-        progress.selectedUpgradeResults = SelectedUpgradeResult.reconcile(
+        let results = SelectedUpgradeResult.reconcile(
             items, startedKinds: startedSelectionKinds, formulae: formulae, casks: casks
         )
+        progress.selectedUpgradeResults = results
+        progress.remainingUpgrade = RemainingUpgrade(installation: installation, selection: items, results: results)
     }
 
     /// Runs one streaming operation to completion, publishing live output as it arrives.

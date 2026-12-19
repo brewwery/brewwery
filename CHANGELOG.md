@@ -1,5 +1,32 @@
 # Changelog
 
+## Unreleased
+
+- **Review remaining** in the progress panel and History prepares a new selection for
+  unchanged or skipped packages that still match the same Homebrew installation and
+  versions. Nothing runs until you confirm **Upgrade selected**, even after a restart.
+- Filter Updates by name, Formulae, Casks or Pinned. **Select all visible** skips pinned
+  packages. Hidden rows are deselected and filtering leaves the Dock count unchanged.
+- **Ignore this version** hides one offered version. **Snooze for 7 days** hides the
+  package even if another version arrives. Both survive a restart, stay out of update
+  counts and can be undone from **Updates → Ignored → Restore**.
+- **Upgrade all** now shows and runs only the named, active formulae and casks.
+  Ignored and pinned rows are excluded from bulk selections and **Review remaining**.
+  These preferences do not pin packages or prevent Homebrew from updating dependencies.
+- **Settings → Homebrew updates** lets you opt into one notification per check for
+  newly available package versions. Ignored, snoozed and pinned packages stay silent.
+  Brewwery remembers announced versions across restarts. Click the notification to
+  review Updates. Nothing is upgraded automatically.
+- Choose how often Brewwery checks while running: every 30 minutes (default), 1 hour,
+  6 hours or 24 hours. Notifications are off by default.
+- **History** groups commands from the same bulk upgrade and counts packages that
+  updated, stayed unchanged, did not run or could not be verified. Each command
+  keeps its own status and output.
+- Search by package name or log text and filter by operation, command status and
+  package result. **Review remaining** only considers the matching rows.
+- Local JSON reads and History exports run in the background. Export saves the
+  full history in the existing JSON format, regardless of the active filters.
+
 ## 1.3.0
 
 2026-12-17, build 130. [Release and downloads](https://github.com/brewwery/brewwery/releases/tag/v1.3.0).

@@ -8,6 +8,7 @@ import BrewweryCore
 /// subcommands the runner tests exercise — including one that forks a grandchild, so
 /// process-group cancellation can be verified end to end.
 public struct FakeBrew: Sendable {
+    public let fixtureID: UUID
     public let directory: URL
     public let executable: URL
     /// Written by the long-running subcommand with the PID of the child it forked.
@@ -16,14 +17,19 @@ public struct FakeBrew: Sendable {
     /// fails, which is what the error-path tests rely on.
     public let outdatedFile: URL
 
-    public init(overrides: String = "") throws {
+    /// Reuse only a test fixture in the temporary directory, never a caller-supplied brew path.
+    public init(fixtureID: UUID) {
+        self.fixtureID = fixtureID
         directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("brewwery-tests-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            .appendingPathComponent("brewwery-tests-\(fixtureID.uuidString)", isDirectory: true)
         executable = directory.appendingPathComponent("brew")
         grandchildPIDFile = directory.appendingPathComponent("grandchild.pid")
         outdatedFile = directory.appendingPathComponent("outdated.json")
+    }
 
+    public init(overrides: String = "") throws {
+        self.init(fixtureID: UUID())
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let script = """
         #!/bin/sh
         \(overrides)

@@ -242,3 +242,79 @@ icon-only `Button` appears anywhere in the app.
 from a test needs the Accessibility privacy permission — which a test run should not demand.
 Unlabeled icon buttons are the realistic VoiceOver regression, and the type system can rule
 them out. A manual VoiceOver pass is still worth doing before a release.
+
+---
+
+## 19. Review remaining creates a fresh selection, not a command replay
+
+**Decision.** After Upgrade selected, keep the original Homebrew identity and the rows
+reported as Unchanged or Not run with their local History receipt. Leave this optional
+metadata out of JSON exports. Older receipts and unverified outcomes stay read-only.
+
+**Why.** A failed command can already have updated some packages. The command text is
+not a retry list. Review intersects the saved rows with a fresh, unpinned outdated list
+from the same installation, matching kind, name and versions. Filters drop hidden
+checkmarks without changing global counts. The user must confirm the named commands
+again and the existing preflight rechecks the selection before starting Homebrew.
+
+---
+
+## 20. Ignored updates are local preferences, not Homebrew pins
+
+**Decision.** Persist version exclusions and seven-day deadlines in `ignored-updates.json`
+using the same atomic background writes and quit flush as History. Scope each rule to
+the Homebrew installation, package kind and name. A new known target version clears a
+version exclusion. A snooze expires at its deadline, including across a restart. Restore
+removes the rule without running a command or restoring an old selection.
+
+**Why.** An unrestricted `brew upgrade` cannot honour these preferences. Upgrade all
+uses the same named, kind-specific commands and preflight as Upgrade selected. It never
+adds a newly eligible package after confirmation. Unreadable preferences block bulk
+upgrades until recovery. Counts, Dashboard and Review remaining use the same eligible
+rows. This only limits direct targets: Homebrew still controls dependencies and
+commands run outside Brewwery.
+
+---
+
+## 21. Notify on new eligible versions, not changes in the badge count
+
+**Decision.** Reuse the successful launch and periodic `brew outdated` reads. While
+Brewwery is running, the interval is configurable independently of notifications.
+Request macOS permission only on explicit opt-in. Group newly eligible rows from
+`UpdatesModel.availableUpdates` into one local notification. Clicking it opens the
+unfiltered Updates page without running an upgrade. Sparkle is independent.
+
+**Why.** The number of available updates can stay the same as versions change. Store
+accepted requests in `notified-updates.json` by installation, kind, name and offered
+version. Empty lists, hiding a release and restarting do not erase receipts. Pinned,
+ignored, snoozed or unversioned rows never consume a receipt. Skip failed checks and
+unreadable rules or receipts. A rejected request remains eligible; a failed write
+retries the receipt without reposting. Normal quit waits for outstanding writes.
+Acceptance by macOS does not guarantee that a banner was seen.
+
+---
+
+## 22. Group upgrades by selection, not by time or command text
+
+**Decision.** Store a shared selection ID on the command receipts from one bulk
+upgrade. Leave older receipts separate. Count only visible package results and show
+the original total when filtered. Keep command status, output and reporting separate
+from package outcomes. Match package names and outcomes on the same row. Intersect
+the local Review remaining candidates with those rows before the checks in decision 19.
+
+**Why.** A command can fail after updating one package, and another command may never
+start. Guessing which receipts belong together or retrying a whole command could
+include a package the user did not select.
+
+---
+
+## 23. Read local JSON and export History off the main actor
+
+**Decision.** Serialize reads, decoding and normalization with the stores' existing
+background writes. Discard a late read if the in-memory revision changed. Load local
+preferences before starting Homebrew checks. Export a snapshot of all History entries
+on a separate worker, excluding local selection IDs and review metadata. Write the
+destination atomically, allow only one export at a time and wait for it on normal quit.
+
+**Why.** A large log should not block the UI, and a slow export destination should
+not delay local saves. The shareable format remains independent of view filters.

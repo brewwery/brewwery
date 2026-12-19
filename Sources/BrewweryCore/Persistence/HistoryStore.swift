@@ -14,18 +14,18 @@ public final class HistoryStore {
     public var hasUnsavedChanges: Bool { persistence.hasUnsavedChanges }
     public var isSaving: Bool { persistence.isSaving }
 
-    static let maximumEntries = 100
+    nonisolated static let maximumEntries = 100
     private let persistence: JSONPersistence<[HistoryEntry]>
 
-    public init(fileName: String = "history.json", directory: URL? = nil) {
+    public init(fileName: String = "history.json", directory: URL? = nil) async {
         self.persistence = JSONPersistence(store: JSONFileStore(fileName: fileName, directory: directory ?? brewweryApplicationSupportDirectory()))
-        reload()
+        await reload()
     }
 
     /// Records an operation and returns the stored entry so callers can surface a toast.
     @discardableResult
     public func add(_ entry: HistoryEntry) -> HistoryEntry {
-        let compacted = compact(entry)
+        let compacted = Self.compact(entry)
         entries.insert(compacted, at: 0)
         if entries.count > Self.maximumEntries {
             entries.removeLast(entries.count - Self.maximumEntries)
@@ -35,11 +35,17 @@ public final class HistoryStore {
     }
 
     /// Enrich the durable command receipts without reinserting cleared or evicted history.
-    public func recordUpgradeResults(_ results: [SelectedUpgradeResult], commands: [PackageKind: UUID], last: UUID) {
+    public func recordUpgradeResults(_ results: [SelectedUpgradeResult], selectionID: UUID,
+                                     commands: [PackageKind: UUID], last: UUID,
+                                     remaining: RemainingUpgrade?) {
         let groups = Dictionary(grouping: results) { commands[$0.package.kind] ?? last }
         for (id, rows) in groups {
             guard let index = entries.firstIndex(where: { $0.id == id && $0.kind == .upgrade }) else { continue }
             entries[index].selectedUpgradeResults = rows
+            entries[index].upgradeGroupID = selectionID
+            entries[index].remainingUpgrade = remaining.flatMap {
+                RemainingUpgrade(installation: $0.installation, selection: $0.items, results: rows)
+            }
         }
         persist()
     }
@@ -49,13 +55,17 @@ public final class HistoryStore {
         persist()
     }
 
-    public func retryPersistence() {
-        if hasUnsavedChanges { persist() } else { reload() }
+    public func retryPersistence() async {
+        guard persistenceError != nil else { return }
+        if hasUnsavedChanges { persist() } else { await reload() }
     }
 
-    private func reload() {
-        let loaded = persistence.load()
-        if persistence.error == nil { entries = Array((loaded ?? []).prefix(Self.maximumEntries)).map(compact) }
+    private func reload() async {
+        if let loaded = await persistence.load(default: [], normalize: { rows in
+            rows.prefix(Self.maximumEntries).map(Self.compact)
+        }) {
+            entries = loaded
+        }
     }
 
     private func persist() {
@@ -64,8 +74,14 @@ public final class HistoryStore {
 
     public func flushPersistence() async -> Bool { await persistence.flush() }
 
-    /// JSON payload for the "Export JSON" action, shaped like the legacy export.
-    public func exportData() throws -> Data {
+    /// A slow export destination must not hold up the app's own persistence queue.
+    public func export(to url: URL) async throws {
+        try await Task.detached(priority: .utility) { [entries] in
+            try Self.exportData(entries).write(to: url, options: .atomic)
+        }.value
+    }
+
+    private nonisolated static func exportData(_ entries: [HistoryEntry]) throws -> Data {
         struct Export: Encodable {
             let exportedAt: Date
             let entries: [HistoryEntry]
@@ -73,7 +89,14 @@ public final class HistoryStore {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        return try encoder.encode(Export(exportedAt: Date(), entries: entries))
+        // Local review metadata includes installation paths, not part of a shareable receipt.
+        let exported = entries.map { entry in
+            var copy = entry
+            copy.remainingUpgrade = nil
+            copy.upgradeGroupID = nil
+            return copy
+        }
+        return try encoder.encode(Export(exportedAt: Date(), entries: exported))
     }
 
     public static func exportFileName(date: Date = Date()) -> String {
@@ -83,7 +106,7 @@ public final class HistoryStore {
         return "brewwery-history-\(formatter.string(from: date)).json"
     }
 
-    private func compact(_ entry: HistoryEntry) -> HistoryEntry {
+    private nonisolated static func compact(_ entry: HistoryEntry) -> HistoryEntry {
         var compacted = entry
         compacted.stdout = BoundedOutput.compactHistory(entry.stdout)
         compacted.stderr = BoundedOutput.compactHistory(entry.stderr)

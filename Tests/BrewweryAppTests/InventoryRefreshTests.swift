@@ -12,7 +12,7 @@ final class InventoryRefreshTests: XCTestCase {
     }
 
     func testOlderDataAndErrorsCannotOverwriteANewerInventory() async throws {
-        let h = try AppTestHarness(overrides: #"""
+        let h = try await AppTestHarness(overrides: #"""
         dir=$(/usr/bin/dirname "$0")
         case "$1:$2:$3" in
           list:--formula:--versions|list:--cask:--versions)
@@ -46,7 +46,7 @@ final class InventoryRefreshTests: XCTestCase {
     }
 
     func testSwitchingInstallationsInvalidatesBothPendingLists() async throws {
-        let h = try AppTestHarness(overrides: #"""
+        let h = try await AppTestHarness(overrides: #"""
         dir=$(/usr/bin/dirname "$0")
         case "$1:$2:$3" in
           list:--formula:--versions|list:--cask:--versions)
@@ -79,7 +79,7 @@ final class InventoryRefreshTests: XCTestCase {
     }
 
     func testInvalidOutdatedResponseCannotClearTheLastGoodCount() async throws {
-        let h = try AppTestHarness()
+        let h = try await AppTestHarness()
         addTeardownBlock { await h.tearDown() }
         let updates = h.environment.updates
         try h.fake.setOutdated(formulae: ["jq"])
@@ -98,7 +98,7 @@ final class InventoryRefreshTests: XCTestCase {
     }
 
     func testDetailsFailureDoesNotReplaceResultsOrFollowTheNextQuery() async throws {
-        let h = try AppTestHarness(overrides: #"if [ "$1" = info ]; then exit 2; fi"#)
+        let h = try await AppTestHarness(overrides: #"if [ "$1" = info ]; then exit 2; fi"#)
         addTeardownBlock { await h.tearDown() }
         let search = SearchModel(client: h.environment.client)
         search.search("hello")

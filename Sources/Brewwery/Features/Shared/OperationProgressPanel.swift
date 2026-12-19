@@ -21,7 +21,7 @@ struct OperationProgressPanel: View {
             VStack(alignment: .leading, spacing: Metrics.rowSpacing) {
                 header(progress)
                 if let results = progress.selectedUpgradeResults {
-                    SelectedUpgradeResultsList(results: results)
+                    SelectedUpgradeResultsList(results: results, remaining: progress.remainingUpgrade)
                 } else {
                     metadata(progress)
                     progressBar(progress)
@@ -105,7 +105,10 @@ struct OperationProgressPanel: View {
 }
 
 struct SelectedUpgradeResultsList: View {
+    @Environment(AppEnvironment.self) private var brewwery
+    @State private var isChecking = false
     let results: [SelectedUpgradeResult]
+    let remaining: RemainingUpgrade?
 
     var body: some View {
         ScrollView {
@@ -138,6 +141,22 @@ struct SelectedUpgradeResultsList: View {
         .scrollBounceBehavior(.basedOnSize)
         .frame(maxHeight: 192)
         .fixedSize(horizontal: false, vertical: true)
+
+        if let remaining {
+            ActionButton(
+                title: "Review remaining (\(remaining.items.count))",
+                systemImage: "checklist",
+                height: Metrics.compactControlHeight,
+                isBusy: isChecking
+            ) {
+                isChecking = true
+                Task {
+                    defer { isChecking = false }
+                    await brewwery.reviewRemaining(remaining)
+                }
+            }
+            .disabled(isChecking || !brewwery.canReviewRemaining)
+        }
     }
 
 }

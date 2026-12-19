@@ -36,7 +36,7 @@ final class InstallationSafetyTests: XCTestCase {
     """#
 
     override func setUp() async throws {
-        harness = try AppTestHarness(overrides: Self.script)
+        harness = try await AppTestHarness(overrides: Self.script)
         other = try FakeBrew(overrides: Self.script)
         try harness.fake.setOutdated(formulae: ["jq"], casks: ["iterm2"])
         try other.setOutdated(formulae: ["jq"], casks: ["iterm2"])
@@ -69,7 +69,7 @@ final class InstallationSafetyTests: XCTestCase {
                                         environment: ["PATH": harness.fake.directory.path])
         let client = HomebrewClient(detector: detector, journal: MutationJournal(directory: harness.directory))
         let subject = AppEnvironment(client: client, settings: app.settings, history: app.history,
-                                     favorites: app.favorites, updateDriver: nil)
+                                     favorites: app.favorites, ignoredUpdates: app.ignoredUpdates, updateDriver: nil)
         await subject.cleanup.loadPreview()
         XCTAssertTrue(subject.cleanup.canRunCleanup)
         try Data().write(to: file("unavailable"))
@@ -116,7 +116,7 @@ final class InstallationSafetyTests: XCTestCase {
         XCTAssertTrue(draft.valid)
         XCTAssertEqual(try restored(), old)
         let restarted = AppEnvironment(settings: app.settings, history: app.history, favorites: app.favorites,
-                                       updateDriver: nil)
+                                       ignoredUpdates: app.ignoredUpdates, updateDriver: nil)
         let selectedAtStartup = await restarted.client.detector.currentCustomPath()
         XCTAssertEqual(selectedAtStartup, old)
         let invalid = await app.changeHomebrewPath(file("invalid").path)

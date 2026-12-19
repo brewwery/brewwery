@@ -31,7 +31,7 @@ struct QALaunch {
             "--qa-profile requires one name of 1-64 ASCII letters, digits or hyphens, starting with a letter or digit."])
     }
 
-    func makeEnvironment() -> AppEnvironment {
+    func makeEnvironment() async -> AppEnvironment {
         guard let defaults = UserDefaults(suiteName: preferencesSuite) else {
             preconditionFailure("Unable to create isolated QA preferences")
         }
@@ -40,9 +40,10 @@ struct QALaunch {
         let settings = SettingsStore(defaults: defaults)
         let client = HomebrewClient(detector: HomebrewDetector(customPath: settings.customHomebrewPath),
                                     journal: MutationJournal(directory: directory))
-        return AppEnvironment(client: client, settings: settings,
+        return await AppEnvironment(client: client, settings: settings,
                               history: HistoryStore(directory: directory),
                               favorites: FavoritesStore(directory: directory),
+                              ignoredUpdates: IgnoredUpdateStore(directory: directory),
                               updateDriver: nil)
     }
 }

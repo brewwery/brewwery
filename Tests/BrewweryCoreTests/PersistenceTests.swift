@@ -22,7 +22,7 @@ final class PersistenceTests: XCTestCase {
     func testHistoryKeepsNewestFirstAndCapsAtOneHundred() async {
         let name = makeStoreName()
         defer { removeStore(named: name) }
-        let history = HistoryStore(fileName: name, directory: directory)
+        let history = await HistoryStore(fileName: name, directory: directory)
 
         for index in 0..<105 {
             history.add(HistoryEntry(kind: .install, status: .success, title: "entry \(index)"))
@@ -39,13 +39,13 @@ final class PersistenceTests: XCTestCase {
         let name = makeStoreName()
         defer { removeStore(named: name) }
 
-        let history = HistoryStore(fileName: name, directory: directory)
+        let history = await HistoryStore(fileName: name, directory: directory)
         history.add(
             HistoryEntry(kind: .tap, status: .failed, title: "Failed to add tap user/tools", command: "brew tap user/tools")
         )
 
         _ = await history.flushPersistence()
-        let reloaded = HistoryStore(fileName: name, directory: directory)
+        let reloaded = await HistoryStore(fileName: name, directory: directory)
 
         XCTAssertEqual(reloaded.entries.count, 1)
         XCTAssertEqual(reloaded.entries[0].command, "brew tap user/tools")
@@ -55,7 +55,7 @@ final class PersistenceTests: XCTestCase {
     func testHistoryTrimsOversizedOutputBeforeStoring() async {
         let name = makeStoreName()
         defer { removeStore(named: name) }
-        let history = HistoryStore(fileName: name, directory: directory)
+        let history = await HistoryStore(fileName: name, directory: directory)
 
         let stored = history.add(
             HistoryEntry(
@@ -74,16 +74,20 @@ final class PersistenceTests: XCTestCase {
     func testHistoryClearsAndExports() async throws {
         let name = makeStoreName()
         defer { removeStore(named: name) }
-        let history = HistoryStore(fileName: name, directory: directory)
+        let history = await HistoryStore(fileName: name, directory: directory)
         history.add(HistoryEntry(kind: .doctor, status: .success, title: "Doctor completed: healthy"))
+        _ = await history.flushPersistence()
 
-        let data = try history.exportData()
+        let url = directory.appendingPathComponent("export.json")
+        try await history.export(to: url)
+        let data = try Data(contentsOf: url)
         XCTAssertTrue(String(decoding: data, as: UTF8.self).contains("Doctor completed: healthy"))
 
         history.clear()
         XCTAssertTrue(history.entries.isEmpty)
         _ = await history.flushPersistence()
-        XCTAssertTrue(HistoryStore(fileName: name, directory: directory).entries.isEmpty)
+        let cleared = await HistoryStore(fileName: name, directory: directory)
+        XCTAssertTrue(cleared.entries.isEmpty)
     }
 
     func testCombinedOutputJoinsEveryStoredField() {
@@ -104,7 +108,7 @@ final class PersistenceTests: XCTestCase {
 
     func testFavoritesAreKindScopedAndCaseInsensitive() async {
         let name = makeStoreName()
-        let favorites = FavoritesStore(fileName: name, directory: directory)
+        let favorites = await FavoritesStore(fileName: name, directory: directory)
 
         favorites.add(name: "  Redis  ", kind: .formula)
         favorites.add(name: "redis", kind: .formula)
@@ -120,19 +124,21 @@ final class PersistenceTests: XCTestCase {
     func testFavoritesToggleAndPersist() async {
         let name = makeStoreName()
 
-        let favorites = FavoritesStore(fileName: name, directory: directory)
+        let favorites = await FavoritesStore(fileName: name, directory: directory)
         favorites.toggle(name: "iterm2", kind: .cask)
         _ = await favorites.flushPersistence()
-        XCTAssertTrue(FavoritesStore(fileName: name, directory: directory).isFavorite(name: "iterm2", kind: .cask))
+        let restored = await FavoritesStore(fileName: name, directory: directory)
+        XCTAssertTrue(restored.isFavorite(name: "iterm2", kind: .cask))
 
         favorites.toggle(name: "iterm2", kind: .cask)
         _ = await favorites.flushPersistence()
-        XCTAssertTrue(FavoritesStore(fileName: name, directory: directory).favorites.isEmpty)
+        let cleared = await FavoritesStore(fileName: name, directory: directory)
+        XCTAssertTrue(cleared.favorites.isEmpty)
     }
 
-    func testEmptyFavoriteNamesAreIgnored() {
+    func testEmptyFavoriteNamesAreIgnored() async {
         let name = makeStoreName()
-        let favorites = FavoritesStore(fileName: name, directory: directory)
+        let favorites = await FavoritesStore(fileName: name, directory: directory)
 
         favorites.add(name: "   ", kind: .formula)
 
@@ -145,33 +151,35 @@ final class PersistenceTests: XCTestCase {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let blocked = directory.appendingPathComponent("blocked")
         try Data("not a directory".utf8).write(to: blocked)
-        let favorites = FavoritesStore(directory: blocked)
+        let favorites = await FavoritesStore(directory: blocked)
         favorites.add(name: "redis", kind: .formula)
         let saved = await favorites.flushPersistence()
         XCTAssertFalse(saved)
         XCTAssertNotNil(favorites.persistenceError)
         XCTAssertTrue(favorites.hasUnsavedChanges)
         try FileManager.default.removeItem(at: blocked)
-        favorites.retryPersistence()
+        await favorites.retryPersistence()
         let retried = await favorites.flushPersistence()
         XCTAssertTrue(retried)
         XCTAssertNil(favorites.persistenceError)
         XCTAssertFalse(favorites.hasUnsavedChanges)
-        XCTAssertTrue(FavoritesStore(directory: blocked).isFavorite(name: "redis", kind: .formula))
+        let restored = await FavoritesStore(directory: blocked)
+        XCTAssertTrue(restored.isFavorite(name: "redis", kind: .formula))
     }
 
     func testCorruptHistoryIsReportedAndBackedUpBeforeSaving() async throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let original = Data("corrupt history".utf8)
         try original.write(to: directory.appendingPathComponent("history.json"))
-        let history = HistoryStore(directory: directory)
+        let history = await HistoryStore(directory: directory)
         XCTAssertNotNil(history.persistenceError)
         history.add(HistoryEntry(kind: .doctor, status: .success, title: "Doctor completed"))
         _ = await history.flushPersistence()
         XCTAssertNil(history.persistenceError)
         let backup = try XCTUnwrap(FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil).first { $0.pathExtension == "bak" })
         XCTAssertEqual(try Data(contentsOf: backup), original)
-        XCTAssertEqual(HistoryStore(directory: directory).entries.count, 1)
+        let restored = await HistoryStore(directory: directory)
+        XCTAssertEqual(restored.entries.count, 1)
     }
 
     func testSettingsDefaultsMatchTheLegacyApp() throws {

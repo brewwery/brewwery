@@ -1,6 +1,156 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Upgrade command failed": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Upgrade-Befehl fehlgeschlagen"}}}
+    },
+    "All operations": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Alle Vorgänge"}}}
+    },
+    "All statuses": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Alle Status"}}}
+    },
+    "All package results": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Alle Paketergebnisse"}}}
+    },
+    "Operation type": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Vorgangsart"}}}
+    },
+    "Package result": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Paketergebnis"}}}
+    },
+    "Reset filters": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Filter zurücksetzen"}}}
+    },
+    "Updated": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Aktualisiert"}}}
+    },
+    "Unchanged": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Unverändert"}}}
+    },
+    "%lld updated": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "%lld aktualisiert"}}}
+    },
+    "%lld unchanged": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "%lld unverändert"}}}
+    },
+    "%lld not run": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "%lld nicht gestartet"}}}
+    },
+    "%lld unverified": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "%lld nicht verifiziert"}}}
+    },
+    "%lld of %lld packages": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "%lld von %lld Paketen"}}}
+    },
+    "Export all operations in History.": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Alle Vorgänge im Verlauf exportieren."}}}
+    },
+    "History exported": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Verlauf exportiert"}}}
+    },
+    "Could not export history": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Verlauf konnte nicht exportiert werden"}}}
+    },
+    "Homebrew updates": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Homebrew-Updates"}}}
+    },
+    "Background checks": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Hintergrundprüfung"}}}
+    },
+    "Every 30 minutes": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Alle 30 Minuten"}}}
+    },
+    "Every hour": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Stündlich"}}}
+    },
+    "Every 6 hours": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Alle 6 Stunden"}}}
+    },
+    "Every 24 hours": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Alle 24 Stunden"}}}
+    },
+    "Notify me about new package updates": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Bei neuen Paketupdates benachrichtigen"}}}
+    },
+    "Notifications require the Brewwery app bundle.": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Mitteilungen erfordern die gebündelte Brewwery-App."}}}
+    },
+    "Notifications are disabled in System Settings > Notifications > Brewwery.": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Mitteilungen sind unter Systemeinstellungen > Mitteilungen > Brewwery deaktiviert."}}}
+    },
+    "Package notifications are temporarily unavailable.": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Paketmitteilungen sind vorübergehend nicht verfügbar."}}}
+    },
+    "1 new Homebrew update": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "1 neues Homebrew-Update"}}}
+    },
+    "%lld new Homebrew updates": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "%lld neue Homebrew-Updates"}}}
+    },
+    "%@ and %lld more": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "%@ und %lld weitere"}}}
+    },
+    "Ignored": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Ignoriert"}}}
+    },
+    "Ignored (%lld)": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Ignoriert (%lld)"}}}
+    },
+    "Snoozed": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Pausiert"}}}
+    },
+    "Restore": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Einblenden"}}}
+    },
+    "Ignore this version": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Diese Version ignorieren"}}}
+    },
+    "Snooze for 7 days": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "7 Tage pausieren"}}}
+    },
+    "Update actions for %@": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Update-Aktionen für %@"}}}
+    },
+    "No ignored updates": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Keine ignorierten Updates"}}}
+    },
+    "No active updates": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Keine aktiven Updates"}}}
+    },
+    "No active updates · checked %@": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Keine aktiven Updates · geprüft um %@"}}}
+    },
+    "Could not verify ignored updates": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Ignorierte Updates konnten nicht überprüft werden"}}}
+    },
+    "Upgrade all available packages?": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Alle verfügbaren Pakete aktualisieren?"}}}
+    },
+    "Pinned and ignored packages are not selected. Homebrew may still update dependencies or dependents.": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Fixierte und ignorierte Pakete sind nicht ausgewählt. Homebrew kann Abhängigkeiten oder abhängige Pakete trotzdem aktualisieren."}}}
+    },
+    "Review remaining (%lld)": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Verbleibende prüfen (%lld)"}}}
+    },
+    "No matching updates remain": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Keine passenden Updates mehr verfügbar"}}}
+    },
+    "Filter updates...": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Updates filtern …"}}}
+    },
+    "No updates match this filter": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Keine Updates passen zu diesem Filter"}}}
+    },
+    "Remaining updates": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Verbleibende Updates"}}}
+    },
+    "Show all updates": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Alle Updates anzeigen"}}}
+    },
+    "Select all visible": {
+      "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Alle sichtbaren auswählen"}}}
+    },
     "Donate": {
       "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Spenden"}}}
     },
@@ -3116,12 +3266,12 @@
         }
       }
     },
-    "Filter history...": {
+    "Packages or logs...": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Verlauf filtern …"
+            "value": "Pakete oder Protokolle …"
           }
         }
       }
@@ -6456,12 +6606,12 @@
         }
       }
     },
-    "The Dock badge, the sidebar and the status bar show this same total. Brewwery re-reads it in the background every 30 minutes and never upgrades anything on its own.": {
+    "The Dock badge, sidebar and status bar show this total. Background checks never upgrade packages.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dock-Kennzeichen, Seitenleiste und Statusleiste zeigen dieselbe Summe. Brewwery liest sie alle 30 Minuten im Hintergrund neu und aktualisiert nie etwas von selbst."
+            "value": "Dock-Kennzeichen, Seitenleiste und Statusleiste zeigen diese Summe. Hintergrundprüfungen aktualisieren keine Pakete."
           }
         }
       }
@@ -6486,12 +6636,12 @@
         }
       }
     },
-    "The badge shows the same number as Updates in the sidebar, read from brew outdated in the background every 30 minutes.": {
+    "The Dock badge and notifications exclude pinned and ignored updates.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Das Kennzeichen zeigt dieselbe Zahl wie „Updates“ in der Seitenleiste, alle 30 Minuten im Hintergrund aus brew outdated gelesen."
+            "value": "Das Dock-Kennzeichen und Mitteilungen berücksichtigen weder fixierte noch ignorierte Updates."
           }
         }
       }

@@ -8,6 +8,7 @@ import SwiftUI
 /// validation, history export, diagnostics). ⌘, selects this page.
 struct SettingsView: View {
     @Environment(AppEnvironment.self) private var brewwery
+    @Environment(\.scenePhase) private var scenePhase
 
     @State private var pathValidation: BrewPathValidationResult?
     @State private var pathDraft = ""
@@ -24,7 +25,7 @@ struct SettingsView: View {
 
             homebrewCard
             appearanceCard
-            dockCard
+            packageUpdatesCard
             updatesCard
             historyCard
             aboutCard
@@ -170,34 +171,56 @@ struct SettingsView: View {
         }
     }
 
-    /// Application updates, kept visually and functionally separate from Homebrew updates.
-    /// The Dock badge counts *Homebrew* updates, so it belongs next to the Homebrew
-    /// settings rather than in "Application updates" — and it can be switched off.
-    private var dockCard: some View {
-        BrewweryHeaderCard {
-            Text("Dock").font(BrewweryFont.controlLabel)
+    private var packageUpdatesCard: some View {
+        @Bindable var preferences = settings
+        let notifications = brewwery.packageNotifications
+        return BrewweryHeaderCard {
+            Text("Homebrew updates").font(BrewweryFont.controlLabel)
         } content: {
             VStack(alignment: .leading, spacing: Metrics.rowSpacing) {
-                Toggle(
-                    "Show outdated package count on the Dock icon",
-                    isOn: Binding(
-                        get: { settings.showDockBadge },
-                        set: { settings.showDockBadge = $0 }
-                    )
-                )
-                .toggleStyle(.switch)
-                .font(BrewweryFont.body)
+                Picker("Background checks", selection: $preferences.packageCheckInterval) {
+                    ForEach(PackageCheckInterval.allCases, id: \.self) { option in
+                        Text(option.label).tag(option)
+                    }
+                }
+                .pickerStyle(.menu)
+                .fixedSize()
+
+                Toggle("Notify me about new package updates", isOn: Binding(
+                    get: { settings.notifyPackageUpdates },
+                    set: { enabled in Task { await notifications.setEnabled(enabled) } }
+                ))
+                .disabled(!notifications.isAvailable || notifications.requesting)
+
+                Group {
+                    if !notifications.isAvailable {
+                        Text("Notifications require the Brewwery app bundle.")
+                    } else if notifications.denied {
+                        Text("Notifications are disabled in System Settings > Notifications > Brewwery.")
+                    } else if notifications.failed {
+                        Text("Package notifications are temporarily unavailable.")
+                    }
+                }
+                .font(BrewweryFont.caption)
+                .foregroundStyle(BrewweryColor.mutedForeground)
+
+                Toggle("Show outdated package count on the Dock icon", isOn: $preferences.showDockBadge)
 
                 dockCaption
                     .font(BrewweryFont.caption)
                     .foregroundStyle(BrewweryColor.mutedForeground)
+            }
+            .toggleStyle(.switch)
+            .font(BrewweryFont.body)
+            .task(id: scenePhase) {
+                if scenePhase == .active { await notifications.refreshPermission() }
             }
         }
     }
 
     private var dockCaption: Text {
         let count = brewwery.updates.count
-        let source = Text("The badge shows the same number as Updates in the sidebar, read from brew outdated in the background every 30 minutes.")
+        let source = Text("The Dock badge and notifications exclude pinned and ignored updates.")
         guard let checked = brewwery.updates.lastChecked else { return source }
         let time = checked.formatted(date: .omitted, time: .standard)
         return source + Text(verbatim: " ") + Text("Currently \(count), checked at \(time).")
@@ -257,9 +280,7 @@ struct SettingsView: View {
         } content: {
             VStack(alignment: .leading, spacing: Metrics.tightSpacing) {
                 HStack(spacing: Metrics.tightSpacing) {
-                    Button("Export history JSON") { exportHistory() }
-                        .brewweryButton()
-                        .disabled(brewwery.history.entries.isEmpty)
+                    ExportHistoryButton(title: "Export history JSON")
 
                     ActionButton(title: "Clear history", systemImage: "trash") {
                         brewwery.history.clear()
@@ -360,20 +381,23 @@ struct SettingsView: View {
         pathValidation = nil
     }
 
-    private func exportHistory() {
-        guard let data = try? brewwery.history.exportData() else { return }
-        let panel = NSSavePanel()
-        panel.nameFieldStringValue = HistoryStore.exportFileName()
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        try? data.write(to: url, options: .atomic)
-    }
-
     /// `diagnosticsText()` — app and Homebrew metadata plus local counts. No package
     /// history, and only ever written to the clipboard on an explicit click.
     private var diagnosticsReport: String {
         brewwery.diagnosticItems
             .map { "\($0.label): \(ProblemReport.redact($0.value))" }
             .joined(separator: "\n")
+    }
+}
+
+private extension PackageCheckInterval {
+    var label: LocalizedStringResource {
+        switch self {
+        case .halfHour: "Every 30 minutes"
+        case .hour: "Every hour"
+        case .sixHours: "Every 6 hours"
+        case .day: "Every 24 hours"
+        }
     }
 }
 

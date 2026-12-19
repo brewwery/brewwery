@@ -1,5 +1,6 @@
 import AppKit
 import BrewweryCore
+import BrewweryTestSupport
 import SwiftUI
 import XCTest
 @testable import Brewwery
@@ -7,6 +8,8 @@ import XCTest
 @MainActor
 final class SelectedUpgradeTests: XCTestCase {
     private var harness: AppTestHarness!
+    private let fixtureKey = AppTestHarness.fixtureKey
+    private let phaseKey = AppTestHarness.phaseKey
     private var app: AppEnvironment { harness.environment }
     private func file(_ name: String) -> URL { harness.fake.directory.appendingPathComponent(name) }
 
@@ -45,8 +48,9 @@ final class SelectedUpgradeTests: XCTestCase {
       outdated)
         [ ! -f "$dir/read-error" ] || exit 1
         /usr/bin/awk '
-          $3 != "2.0" {
-            row = sprintf("{\"name\":\"%s\",\"installed_versions\":[\"%s\"],\"current_version\":\"2.0\",\"pinned\":%s}", $2, $3, $4)
+          { latest = $5 ? $5 : "2.0" }
+          $3 != latest {
+            row = sprintf("{\"name\":\"%s\",\"installed_versions\":[\"%s\"],\"current_version\":\"%s\",\"pinned\":%s}", $2, $3, latest, $4)
             group[$1] = group[$1] (group[$1] ? "," : "") row
           }
           END { printf "{\"formulae\":[%s],\"casks\":[%s]}\n", group["formula"], group["cask"] }
@@ -63,7 +67,7 @@ final class SelectedUpgradeTests: XCTestCase {
           [ ! -f "$dir/pause" ] || /bin/sleep 30
           [ ! -f "$dir/fail-$name" ] || { echo "test failure: $name" >&2; exit 63; }
           /usr/bin/awk -v k="$kind" -v n="$name" '
-            $1 == k && $2 == n && $4 != "true" { $3 = "2.0"; found = 1 }
+            $1 == k && $2 == n && $4 != "true" { $3 = $5 ? $5 : "2.0"; found = 1 }
             { print }
             END { if (!found) exit 1 }
           ' "$inventory" > "$inventory.next" || exit 64
@@ -76,20 +80,29 @@ final class SelectedUpgradeTests: XCTestCase {
     """#
 
     override func setUp() async throws {
-        harness = try AppTestHarness(overrides: Self.fixture)
+        if let id = ProcessInfo.processInfo.environment[fixtureKey] {
+            harness = try await AppTestHarness(fake: FakeBrew(fixtureID: XCTUnwrap(UUID(uuidString: id))))
+            await harness.assertUsingDouble()
+            await app.prepare()
+            return
+        }
+        harness = try await AppTestHarness(overrides: Self.fixture)
         await harness.assertUsingDouble()
         try Self.initial.write(to: file("inventory"), atomically: true, encoding: .utf8)
         await app.updates.refresh()
         XCTAssertEqual(app.updates.updates.count, 7)
     }
 
-    override func tearDown() async throws { await harness?.tearDown() }
+    override func tearDown() async throws {
+        await harness?.tearDown(removeFixture: ProcessInfo.processInfo.environment[fixtureKey] == nil)
+    }
+
+    private func row(_ id: String) throws -> OutdatedPackage {
+        try XCTUnwrap(app.updates.updates.first { $0.id == id })
+    }
 
     private func select(_ ids: String...) throws {
-        for id in ids {
-            let row = try XCTUnwrap(app.updates.updates.first { $0.id == id })
-            app.updates.setSelected(true, for: row)
-        }
+        for id in ids { app.updates.setSelected(true, for: try row(id)) }
     }
 
     private func selection() throws -> UpgradeSelection { try XCTUnwrap(app.updates.selectionForConfirmation()) }
@@ -130,6 +143,14 @@ final class SelectedUpgradeTests: XCTestCase {
         XCTAssertTrue(results.allSatisfy { $0.outcome == .updated(from: ["1.0"], to: "2.0") })
         XCTAssertEqual(app.history.entries.map { $0.selectedUpgradeResults?.map(\.id) },
                        [["cask:iterm2"], ["formula:jq", "formula:redis"]])
+        let reopened = await HistoryStore(directory: harness.directory)
+        let groups = HistoryFilter().groups(in: reopened.entries)
+        XCTAssertEqual(groups.count, 1)
+        XCTAssertEqual(groups.first?.summary, [.updated: 3])
+        XCTAssertEqual(groups.first?.receipts.map(\.entry.command), ["brew upgrade --formula jq redis", "brew upgrade --cask iterm2"])
+        app.state.select(.history)
+        let history = try await harness.host(RootView(), settle: .milliseconds(150))
+        XCTAssertTrue(try harness.snapshot(history, named: "history-mixed").hasVisibleContent)
         try await Task.sleep(for: .milliseconds(2200))
         XCTAssertNotNil(app.operations.progress, "the final selection summary stays until dismissed")
         app.operations.clear()
@@ -140,7 +161,7 @@ final class SelectedUpgradeTests: XCTestCase {
         try Data().write(to: file("no-change"))
         try select("formula:jq")
         await app.upgradeSelected(try selection())
-        let stored = HistoryStore(directory: harness.directory)
+        let stored = await HistoryStore(directory: harness.directory)
         let receipt = try XCTUnwrap(stored.entries.first)
         XCTAssertEqual(receipt.status, .success)
         XCTAssertFalse(receipt.title.contains("Upgraded jq"))
@@ -212,6 +233,47 @@ final class SelectedUpgradeTests: XCTestCase {
         XCTAssertEqual(try commands(), [])
     }
 
+    func testFiltersLimitBulkSelectionWithoutChangingTotals() async throws {
+        let updates = app.updates
+        XCTAssertTrue(updates.canUpgradeAll)
+        updates.selectAllVisible()
+        XCTAssertEqual(updates.selectedIDs.count, 6)
+        XCTAssertFalse(updates.selectedIDs.contains("formula:postgresql@17"))
+        updates.filter = .formulae
+        XCTAssertEqual(updates.selectedIDs, ["formula:jq", "formula:redis", "formula:wget"])
+        updates.query = "  ReDiS "
+        XCTAssertEqual(updates.visibleUpdates.map(\.id), ["formula:redis"])
+        updates.filter = .all
+        XCTAssertEqual(updates.visibleUpdates.map(\.id), ["formula:redis", "cask:redis"])
+        XCTAssertEqual(updates.selectedIDs, ["formula:redis"], "revealing a hidden package does not reselect it")
+        updates.filter = .casks
+        XCTAssertTrue(updates.selectedIDs.isEmpty)
+        XCTAssertFalse(updates.canUpgradeAll)
+        try select("formula:redis")
+        XCTAssertNil(updates.selectionForConfirmation())
+        updates.selectAllVisible()
+        XCTAssertEqual(updates.count, 6)
+        XCTAssertEqual(updates.formulaeCount, 3)
+        XCTAssertEqual(updates.casksCount, 3)
+        XCTAssertEqual(try selection().items.map(\.id), ["cask:redis"])
+        app.state.select(.updates)
+        let window = try await harness.host(RootView(), size: Metrics.minimumWindowSize, settle: .milliseconds(180))
+        XCTAssertTrue(try harness.snapshot(window, named: "updates-filtered-compact").hasVisibleContent)
+        await app.upgradeSelected(try selection())
+        XCTAssertEqual(try commands(), ["upgrade|--cask|redis"])
+        try assertChangedOnly(["cask:redis"])
+        XCTAssertTrue(updates.visibleUpdates.isEmpty)
+        updates.query = ""
+        updates.filter = .pinned
+        XCTAssertEqual(updates.visibleUpdates.map(\.id), ["formula:postgresql@17"])
+        updates.selectAllVisible()
+        XCTAssertFalse(updates.canSelectAll)
+        XCTAssertNil(updates.selectionForConfirmation())
+        XCTAssertFalse(updates.canUpgradeAll)
+        updates.showAllUpdates()
+        XCTAssertTrue(updates.canUpgradeAll)
+    }
+
     func testFailedPreflightDoesNotUseTheCachedList() async throws {
         try select("formula:jq")
         let original = try selection()
@@ -222,10 +284,15 @@ final class SelectedUpgradeTests: XCTestCase {
         XCTAssertNil(app.operations.progress)
     }
 
-    func testPartialFailureRefreshesActualVersionsAndDoesNotStartCasks() async throws {
+    private func failAfterJQ() async throws -> RemainingUpgrade {
         try Data().write(to: file("fail-redis"))
         try select("formula:jq", "formula:redis", "cask:iterm2")
         await app.upgradeSelected(try selection())
+        return try XCTUnwrap(app.operations.progress?.remainingUpgrade)
+    }
+
+    func testPartialFailureRefreshesActualVersionsAndDoesNotStartCasks() async throws {
+        let remaining = try await failAfterJQ()
         XCTAssertEqual(try commands(), ["upgrade|--formula|jq|redis"])
         try assertChangedOnly(["formula:jq"])
         XCTAssertEqual(app.updates.selectedIDs, ["formula:redis", "cask:iterm2"])
@@ -234,11 +301,360 @@ final class SelectedUpgradeTests: XCTestCase {
         XCTAssertEqual(results.map(\.id), ["formula:jq", "formula:redis", "cask:iterm2"])
         XCTAssertEqual(results.map(\.outcome), [.updated(from: ["1.0"], to: "2.0"), .unchanged(["1.0"]), .notRun])
         XCTAssertEqual(results.last?.displayName, "iTerm2")
-        XCTAssertEqual(HistoryStore(directory: harness.directory).entries.first?.selectedUpgradeResults, results)
+        let stored = await HistoryStore(directory: harness.directory)
+        XCTAssertEqual(stored.entries.first?.selectedUpgradeResults, results)
+        XCTAssertEqual(remaining.items.map(\.id), ["formula:redis", "cask:iterm2"])
+        XCTAssertEqual(stored.entries.first?.remainingUpgrade, remaining)
 
         let panel = try await harness.host(OperationProgressPanel().padding(20),
                                            size: CGSize(width: 760, height: 420), settle: .milliseconds(120))
         XCTAssertTrue(try harness.snapshot(panel, named: "upgrade-selected-partial-result").hasVisibleContent)
+    }
+
+    func testHistoryMatchesOutcomeAndPackageOnSameRowAndNarrowsReview() async throws {
+        _ = try await failAfterJQ()
+        let stored = await HistoryStore(directory: harness.directory)
+        let entries = stored.entries
+        var filter = HistoryFilter(kind: .upgrade, status: .failed)
+        let batch = try XCTUnwrap(filter.groups(in: entries).first)
+        XCTAssertEqual(batch.summary, [.updated: 1, .unchanged: 1, .notRun: 1])
+        XCTAssertEqual(batch.packageCount, 3)
+        filter.outcome = .updated
+        filter.query = " jq "
+        let jq = try XCTUnwrap(filter.groups(in: entries).first?.receipts.first)
+        XCTAssertEqual(jq.results.map(\.package.name), ["jq"])
+        XCTAssertNil(jq.remaining)
+        filter.query = "REDIS"
+        XCTAssertTrue(filter.groups(in: entries).isEmpty, "the command includes jq and redis but only jq updated")
+        filter.outcome = .unchanged
+        let redis = try XCTUnwrap(filter.groups(in: entries).first?.receipts.first)
+        XCTAssertEqual(redis.results.map(\.displayName), ["redis"])
+        XCTAssertEqual(redis.remaining?.items.map(\.id), ["formula:redis"])
+        filter.outcome = .notRun
+        filter.query = "iTerm2"
+        let cask = try XCTUnwrap(filter.groups(in: entries).first)
+        XCTAssertEqual(cask.summary, [.notRun: 1])
+        XCTAssertEqual(cask.packageCount, 3)
+        XCTAssertEqual(cask.visibleCount, 1)
+        XCTAssertEqual(cask.receipts.first?.results.map(\.displayName), ["iTerm2"])
+        let remaining = try XCTUnwrap(cask.receipts.first?.remaining)
+        XCTAssertEqual(remaining.items.map(\.id), ["cask:iterm2"])
+        let view = try await harness.host(HistoryView(filter: filter), size: CGSize(width: 700, height: 780),
+                                          appearance: .aqua, settle: .milliseconds(140))
+        XCTAssertTrue(try harness.snapshot(view, named: "history-filtered").hasVisibleContent)
+        filter.status = .success
+        XCTAssertTrue(filter.groups(in: entries).isEmpty)
+        filter.status = nil
+        filter.kind = .install
+        XCTAssertTrue(filter.groups(in: entries).isEmpty)
+        await app.reviewRemaining(remaining)
+        XCTAssertEqual(try selection().items.map(\.id), ["cask:iterm2"])
+        XCTAssertEqual(try commands(), ["upgrade|--formula|jq|redis"])
+        try assertChangedOnly(["formula:jq"])
+    }
+
+    func testReviewExcludesNewPinsAndNeverWidensToAnotherVersion() async throws {
+        let remaining = try await failAfterJQ()
+        // jq is outdated again, redis was pinned outside Brewwery, only iTerm2 still matches.
+        let pinned = Self.initial.replacingOccurrences(of: "formula redis 1.0 false", with: "formula redis 1.0 true")
+        try pinned.write(to: file("inventory"), atomically: true, encoding: .utf8)
+        await app.reviewRemaining(remaining)
+        XCTAssertNil(app.operations.progress)
+        XCTAssertEqual(app.updates.visibleUpdates.map(\.id), ["cask:iterm2"])
+        let original = try selection()
+        XCTAssertEqual(original.items.map(\.id), ["cask:iterm2"])
+        try pinned.replacingOccurrences(of: "iterm2 1.0", with: "iterm2 1.1")
+            .write(to: file("inventory"), atomically: true, encoding: .utf8)
+        await app.upgradeSelected(original)
+        XCTAssertTrue(app.updates.reviewIsEmpty)
+        XCTAssertTrue(app.updates.visibleUpdates.isEmpty)
+        XCTAssertFalse(app.updates.canUpgradeAll)
+        app.updates.selectAllVisible()
+        XCTAssertNil(app.updates.selectionForConfirmation())
+        app.updates.showAllUpdates()
+        XCTAssertTrue(app.updates.selectedIDs.isEmpty)
+        XCTAssertEqual(app.updates.visibleUpdates.count, 7)
+        app.state.select(.history)
+        await app.reviewRemaining(remaining)
+        XCTAssertEqual(app.state.page, .history)
+        XCTAssertTrue(app.updates.selectedIDs.isEmpty)
+        XCTAssertEqual(try commands(), ["upgrade|--formula|jq|redis"])
+    }
+
+    func testReviewRejectsFailedReadsAndDifferentHomebrewWithIdenticalRows() async throws {
+        let remaining = try await failAfterJQ()
+        app.state.select(.history)
+        try Data().write(to: file("read-error"))
+        await app.reviewRemaining(remaining)
+        XCTAssertEqual(app.state.page, .history)
+        XCTAssertNotNil(app.updates.error)
+        XCTAssertTrue(app.updates.selectedIDs.isEmpty)
+        let other = try FakeBrew(overrides: Self.fixture)
+        defer { other.cleanUp() }
+        try FileManager.default.copyItem(at: file("inventory"), to: other.directory.appendingPathComponent("inventory"))
+        let changed = await app.changeHomebrewPath(other.executable.path)
+        XCTAssertTrue(changed.valid)
+        XCTAssertTrue(Set(app.updates.updates).isSuperset(of: remaining.items))
+        await app.reviewRemaining(remaining)
+        XCTAssertEqual(app.state.page, .history)
+        XCTAssertEqual(app.updates.error?.code, .homebrewChanged)
+        XCTAssertTrue(app.updates.selectedIDs.isEmpty)
+        XCTAssertNil(app.updates.selectionForConfirmation())
+        XCTAssertEqual(try commands(), ["upgrade|--formula|jq|redis"])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: other.directory.appendingPathComponent("upgrades").path))
+    }
+
+    func testReviewIsScopedToEachHistoryEntryAndOlderEntriesStayReadable() async throws {
+        try Data().write(to: file("no-change"))
+        try select("formula:redis", "cask:iterm2")
+        await app.upgradeSelected(try selection())
+        let entries = await HistoryStore(directory: harness.directory).entries
+        XCTAssertEqual(entries.map { $0.remainingUpgrade?.items.map(\.id) }, [["cask:iterm2"], ["formula:redis"]])
+        // Export keeps the pre-1.4 format. The executable and prefix stay on this Mac.
+        struct Export: Decodable { let entries: [HistoryEntry] }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let url = file("export.json")
+        await app.exportHistory(to: url)
+        let exported = try decoder.decode(Export.self, from: Data(contentsOf: url))
+        let decoded = try XCTUnwrap(exported.entries.first)
+        XCTAssertNil(decoded.remainingUpgrade)
+        XCTAssertNil(decoded.upgradeGroupID)
+        XCTAssertEqual(HistoryFilter().groups(in: exported.entries).count, 2, "do not guess batches in old receipts")
+        XCTAssertEqual(decoded.selectedUpgradeResults?.map(\.id), ["cask:iterm2"])
+        await app.reviewRemaining(try XCTUnwrap(entries.last?.remainingUpgrade))
+        XCTAssertEqual(try selection().items.map(\.id), ["formula:redis"])
+    }
+
+    func testReviewRemainingFromHistoryAfterRestart() async throws {
+        // No in-memory selection or OperationProgress survives between these two app processes.
+        if ProcessInfo.processInfo.environment[fixtureKey] != nil {
+            if FileManager.default.fileExists(atPath: file("fail-redis").path) {
+                XCTAssertTrue(app.history.entries.isEmpty)
+                try select("formula:jq", "formula:redis", "cask:iterm2")
+                await app.upgradeSelected(try selection())
+                XCTAssertEqual(app.history.entries.map(\.status), [.failed])
+            } else {
+                try await reviewFromHistory()
+            }
+            let saved = await app.flushPersistence()
+            XCTAssertTrue(saved)
+            return
+        }
+
+        try Data().write(to: file("fail-redis"))
+        try await harness.launchProcess(self)
+        XCTAssertEqual(try commands(), ["upgrade|--formula|jq|redis"])
+        try assertChangedOnly(["formula:jq"])
+        try FileManager.default.removeItem(at: file("fail-redis"))
+        try await harness.launchProcess(self)
+        XCTAssertEqual(try commands(), ["upgrade|--formula|jq|redis", "upgrade|--formula|redis", "upgrade|--cask|iterm2"])
+        try assertChangedOnly(["formula:jq", "formula:redis", "cask:iterm2"])
+        let stored = await HistoryStore(directory: harness.directory)
+        XCTAssertEqual(stored.entries.map(\.status), [.success, .success, .failed])
+    }
+
+    func testIgnoreEndsAtNewVersionButSnoozeLastsSevenDays() async throws {
+        final class Clock { var now = Date(timeIntervalSince1970: 1_798_000_000) }
+        let clock = Clock()
+        let timed = try await AppTestHarness(fake: harness.fake, now: { clock.now })
+        await timed.assertUsingDouble()
+        let updates = timed.environment.updates
+        await updates.refresh()
+        updates.setVisibility(.ignoreVersion, for: try row("formula:redis"))
+        updates.setVisibility(.snooze, for: try row("cask:iterm2"))
+        XCTAssertEqual(updates.ignoredCount, 2)
+        let deadline = clock.now.addingTimeInterval(7 * 86_400)
+        clock.now = deadline.addingTimeInterval(-1)
+        try Self.initial.replacingOccurrences(of: "1.0 false", with: "1.0 false 3.0")
+            .write(to: file("inventory"), atomically: true, encoding: .utf8)
+        await updates.refresh(silently: true)
+        XCTAssertEqual(updates.visibleUpdates.first { $0.id == "formula:redis" }?.latestVersion, "3.0")
+        updates.filter = .ignored
+        XCTAssertEqual(updates.visibleUpdates.map(\.id), ["cask:iterm2"])
+        XCTAssertEqual(updates.rule(for: try XCTUnwrap(updates.visibleUpdates.first)), .snoozed(until: deadline))
+        clock.now = deadline
+        await updates.refresh(silently: true)
+        XCTAssertEqual(updates.count, 6)
+        XCTAssertTrue(updates.visibleUpdates.isEmpty)
+        XCTAssertEqual(try commands(), [])
+        await timed.tearDown(removeFixture: false)
+    }
+
+    func testHidingInvalidatesPendingUpgradeAndRestoreDoesNotReselect() async throws {
+        let updates = app.updates
+        let all = try XCTUnwrap(updates.upgradeAllForConfirmation())
+        let redis = try row("formula:redis")
+        try select(redis.id)
+        updates.setVisibility(.ignoreVersion, for: redis)
+        await app.upgradeSelected(all)
+        XCTAssertEqual(try commands(), [])
+        try assertChangedOnly([])
+        updates.filter = .ignored
+        updates.setVisibility(.restore, for: redis)
+        XCTAssertTrue(updates.visibleUpdates.isEmpty)
+        updates.showAllUpdates()
+        XCTAssertTrue(updates.selectedIDs.isEmpty)
+        XCTAssertEqual(updates.upgradeAllForConfirmation(), all)
+        XCTAssertEqual(try commands(), [])
+    }
+
+    func testReviewRemainingSkipsNewlyHiddenRows() async throws {
+        let remaining = try await failAfterJQ()
+        app.updates.setVisibility(.snooze, for: try row("formula:redis"))
+        await app.reviewRemaining(remaining)
+        XCTAssertEqual(try selection().items.map(\.id), ["cask:iterm2"])
+        XCTAssertEqual(try commands(), ["upgrade|--formula|jq|redis"])
+    }
+
+    func testRulesBelongToOneHomebrewInstallation() async throws {
+        let other = try FakeBrew(overrides: Self.fixture)
+        defer { other.cleanUp() }
+        try FileManager.default.copyItem(at: file("inventory"), to: other.directory.appendingPathComponent("inventory"))
+        let updates = app.updates
+        updates.setVisibility(.ignoreVersion, for: try row("formula:redis"))
+        updates.setVisibility(.snooze, for: try row("cask:iterm2"))
+        let changed = await app.changeHomebrewPath(other.executable.path)
+        XCTAssertTrue(changed.valid)
+        XCTAssertEqual(updates.ignoredCount, 0)
+        XCTAssertEqual(updates.count, 6)
+        let returned = await app.changeHomebrewPath(harness.fake.executable.path)
+        XCTAssertTrue(returned.valid)
+        XCTAssertEqual(updates.ignoredCount, 2)
+        XCTAssertEqual(updates.count, 4)
+        XCTAssertEqual(try commands(), [])
+    }
+
+    func testRestoreRespectsAPinAddedOutsideBrewwery() async throws {
+        let updates = app.updates
+        updates.setVisibility(.ignoreVersion, for: try row("formula:redis"))
+        try Self.initial.replacingOccurrences(of: "formula redis 1.0 false", with: "formula redis 1.0 true")
+            .write(to: file("inventory"), atomically: true, encoding: .utf8)
+        await updates.refresh()
+        updates.filter = .pinned
+        XCTAssertEqual(updates.visibleUpdates.map(\.id), ["formula:postgresql@17"])
+        updates.filter = .ignored
+        XCTAssertEqual(updates.visibleUpdates.map(\.id), ["formula:redis"])
+        updates.setVisibility(.restore, for: try row("formula:redis"))
+        updates.showAllUpdates()
+        XCTAssertEqual(updates.pinnedCount, 2)
+        XCTAssertEqual(updates.upgradeAllForConfirmation()?.items.count, 5)
+        XCTAssertEqual(try commands(), [])
+    }
+
+    func testUnreadableRulesBlockBulkUpgradeUntilRecovered() async throws {
+        app.updates.setVisibility(.ignoreVersion, for: try row("formula:redis"))
+        let saved = await app.flushPersistence()
+        XCTAssertTrue(saved)
+        let url = harness.directory.appendingPathComponent("ignored-updates.json")
+        let intact = try Data(contentsOf: url)
+        try Data("invalid".utf8).write(to: url)
+        let reopened = try await AppTestHarness(fake: harness.fake)
+        await reopened.assertUsingDouble()
+        let updates = reopened.environment.updates
+        await updates.refresh()
+        XCTAssertNotNil(reopened.environment.ignoredUpdates.persistenceError)
+        XCTAssertNil(updates.upgradeAllForConfirmation())
+        updates.selectAllVisible()
+        XCTAssertNil(updates.selectionForConfirmation())
+        try intact.write(to: url)
+        await updates.retryIgnoredUpdates()
+        XCTAssertEqual(updates.ignoredCount, 1)
+        XCTAssertEqual(updates.upgradeAllForConfirmation()?.items.count, 5)
+        XCTAssertEqual(try commands(), [])
+        await reopened.tearDown(removeFixture: false)
+    }
+
+    func testIgnoredUpdatesSurviveRestartAndStayOutOfUpgradeAll() async throws {
+        let env = ProcessInfo.processInfo.environment
+        if env[fixtureKey] == nil {
+            try await harness.launchProcess(self, phase: "hide")
+            XCTAssertEqual(try commands(), [])
+            try assertChangedOnly([])
+            try await harness.launchProcess(self, phase: "upgrade")
+            XCTAssertEqual(try commands(), ["upgrade|--formula|jq|wget", "upgrade|--cask|redis|firefox"])
+            try assertChangedOnly(["formula:jq", "formula:wget", "cask:redis", "cask:firefox"])
+            return
+        }
+
+        let updates = app.updates
+        let redis = try row("formula:redis")
+        let iterm = try row("cask:iterm2")
+        if env[phaseKey] == "hide" {
+            try select(redis.id, iterm.id)
+            updates.setVisibility(.ignoreVersion, for: redis)
+            updates.setVisibility(.snooze, for: iterm)
+            XCTAssertTrue(updates.selectedIDs.isEmpty)
+            let saved = await app.flushPersistence()
+            XCTAssertTrue(saved)
+            return
+        }
+
+        XCTAssertEqual(env[phaseKey], "upgrade")
+        XCTAssertEqual(updates.rule(for: redis), .version("2.0"))
+        guard case .snoozed = updates.rule(for: iterm) else { return XCTFail("Missing snooze after restart") }
+        XCTAssertEqual(updates.count, 4)
+        XCTAssertEqual(updates.formulaeCount, 2)
+        XCTAssertEqual(updates.casksCount, 2)
+        XCTAssertEqual(updates.ignoredCount, 2)
+        XCTAssertEqual(updates.visibleUpdates.map(\.id), ["formula:jq", "formula:wget", "formula:postgresql@17", "cask:redis", "cask:firefox"])
+        app.state.select(.updates)
+        updates.filter = .ignored
+        XCTAssertEqual(updates.visibleUpdates.map(\.id), [redis.id, iterm.id])
+        updates.selectAllVisible()
+        XCTAssertNil(updates.selectionForConfirmation())
+        XCTAssertNil(updates.upgradeAllForConfirmation())
+        let window = try await harness.host(RootView(), settle: .milliseconds(180))
+        XCTAssertTrue(try harness.snapshot(window, named: "updates-ignored").hasVisibleContent)
+        let small = try await harness.host(RootView(), size: Metrics.minimumWindowSize, settle: .milliseconds(120))
+        XCTAssertTrue(try harness.snapshot(small, named: "updates-ignored-small").hasVisibleContent)
+
+        updates.showAllUpdates()
+        try await Task.sleep(for: .milliseconds(120))
+        XCTAssertTrue(try harness.snapshot(small, named: "updates-active-small").hasVisibleContent)
+        let confirmed = try XCTUnwrap(updates.upgradeAllForConfirmation())
+        XCTAssertEqual(ConfirmationRequest.upgradeSelection(confirmed, all: true).commands,
+                       ["brew upgrade --formula jq wget", "brew upgrade --cask redis firefox"])
+        XCTAssertEqual(try commands(), [])
+        await app.upgradeSelected(confirmed)
+        XCTAssertEqual(updates.count, 0)
+        XCTAssertNil(updates.upgradeAllForConfirmation())
+        updates.filter = .ignored
+        XCTAssertEqual(updates.visibleUpdates.map(\.id), [redis.id, iterm.id])
+    }
+
+    private func reviewFromHistory() async throws {
+        app.state.select(.history)
+        XCTAssertNil(app.operations.progress)
+        XCTAssertTrue(app.updates.selectedIDs.isEmpty)
+        let entry = try XCTUnwrap(app.history.entries.first)
+        XCTAssertEqual(entry.selectedUpgradeResults?.map(\.outcome), [.updated(from: ["1.0"], to: "2.0"), .unchanged(["1.0"]), .notRun])
+        let group = try XCTUnwrap(HistoryFilter().groups(in: app.history.entries).first)
+        XCTAssertEqual(group.summary, [.updated: 1, .unchanged: 1, .notRun: 1])
+        let filter = HistoryFilter(outcome: .notRun, query: "iTerm2")
+        XCTAssertEqual(filter.groups(in: app.history.entries).first?.receipts.first?.results.map(\.id), ["cask:iterm2"])
+        let remaining = try XCTUnwrap(entry.remainingUpgrade)
+        XCTAssertEqual(remaining.items.map(\.id), ["formula:redis", "cask:iterm2"])
+        let window = try await harness.host(RootView(), settle: .milliseconds(180))
+        XCTAssertTrue(try harness.snapshot(window, named: "history-remaining").hasVisibleContent)
+        app.updates.filter = .casks
+        app.updates.query = "redis"
+        try select("cask:redis")
+        await app.reviewRemaining(remaining)
+        XCTAssertEqual(app.state.page, .updates)
+        XCTAssertEqual(app.updates.visibleUpdates.map(\.id), ["formula:redis", "cask:iterm2"])
+        XCTAssertEqual(app.updates.selectedIDs, ["formula:redis", "cask:iterm2"])
+        XCTAssertFalse(app.updates.canUpgradeAll)
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertTrue(try harness.snapshot(window, named: "updates-remaining").hasVisibleContent)
+        let confirmed = try selection()
+        XCTAssertEqual(ConfirmationRequest.upgradeSelection(confirmed).commands,
+                       ["brew upgrade --formula redis", "brew upgrade --cask iterm2"])
+        XCTAssertEqual(try commands(), ["upgrade|--formula|jq|redis"], "review must not launch an upgrade")
+        try assertChangedOnly(["formula:jq"])
+        await app.upgradeSelected(confirmed)
+        XCTAssertTrue(app.updates.selectedIDs.isEmpty)
+        XCTAssertNil(app.operations.progress?.remainingUpgrade)
     }
 
     func testFailedInventoryReadNeverUsesCachedVersionsOrInfersSuccessFromOutdated() async throws {
@@ -251,6 +667,12 @@ final class SelectedUpgradeTests: XCTestCase {
         let results = try XCTUnwrap(app.operations.progress?.selectedUpgradeResults)
         XCTAssertEqual(results.map(\.outcome), [.unverified, .updated(from: ["1.0"], to: "2.0")])
         XCTAssertEqual(app.history.entries.last?.selectedUpgradeResults?.first?.outcome, .unverified)
+        let unknown = HistoryFilter(outcome: .unverified).groups(in: app.history.entries)
+        XCTAssertEqual(unknown.first?.summary, [.unverified: 1])
+        XCTAssertEqual(unknown.first?.receipts.first?.results.map(\.id), ["formula:jq"])
+        XCTAssertNil(unknown.first?.receipts.first?.remaining)
+        XCTAssertNil(app.operations.progress?.remainingUpgrade)
+        XCTAssertTrue(app.history.entries.allSatisfy { $0.remainingUpgrade == nil })
     }
 
     func testCancelStopsTheSelectionAndASecondRequestCannotOverlap() async throws {

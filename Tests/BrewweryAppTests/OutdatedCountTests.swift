@@ -14,7 +14,7 @@ final class OutdatedCountTests: XCTestCase {
     private var app: AppEnvironment { harness.environment }
 
     override func setUp() async throws {
-        harness = try AppTestHarness()
+        harness = try await AppTestHarness()
         await harness.assertUsingDouble()
     }
 

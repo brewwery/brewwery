@@ -12,6 +12,13 @@ public enum AppTheme: String, Codable, Sendable, CaseIterable, Identifiable {
     public var displayName: String { rawValue }
 }
 
+/// Minutes between read-only Homebrew checks, independent of the Sparkle updater.
+public enum PackageCheckInterval: Int, CaseIterable, Sendable {
+    case halfHour = 30, hour = 60, sixHours = 360, day = 1440
+
+    public var duration: Duration { .seconds(rawValue * 60) }
+}
+
 /// Persisted preferences.
 ///
 /// The legacy app split these across two stores — a renderer `localStorage` store and a
@@ -27,6 +34,8 @@ public final class SettingsStore {
         public static let customHomebrewPath = "brewwery.customHomebrewPath"
         public static let automaticallyCheckForUpdates = "brewwery.automaticallyCheckForUpdates"
         public static let showDockBadge = "brewwery.showDockBadge"
+        public static let notifyPackageUpdates = "brewwery.notifyPackageUpdates"
+        public static let packageCheckInterval = "brewwery.packageCheckInterval"
     }
 
     private let defaults: UserDefaults
@@ -54,6 +63,14 @@ public final class SettingsStore {
         didSet { defaults.set(showDockBadge, forKey: Key.showDockBadge) }
     }
 
+    public var notifyPackageUpdates: Bool {
+        didSet { defaults.set(notifyPackageUpdates, forKey: Key.notifyPackageUpdates) }
+    }
+
+    public var packageCheckInterval: PackageCheckInterval {
+        didSet { defaults.set(packageCheckInterval.rawValue, forKey: Key.packageCheckInterval) }
+    }
+
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         // 0.9.7 shipped with dark as the default, not "system".
@@ -62,6 +79,8 @@ public final class SettingsStore {
         self.customHomebrewPath = defaults.string(forKey: Key.customHomebrewPath) ?? ""
         self.automaticallyCheckForUpdates = defaults.object(forKey: Key.automaticallyCheckForUpdates) as? Bool ?? true
         self.showDockBadge = defaults.object(forKey: Key.showDockBadge) as? Bool ?? true
+        self.notifyPackageUpdates = defaults.bool(forKey: Key.notifyPackageUpdates)
+        self.packageCheckInterval = PackageCheckInterval(rawValue: defaults.integer(forKey: Key.packageCheckInterval)) ?? .halfHour
     }
 
     public func resetCustomHomebrewPath() {

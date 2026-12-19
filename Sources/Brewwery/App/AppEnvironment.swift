@@ -14,6 +14,7 @@ final class AppEnvironment {
     let settings: SettingsStore
     let history: HistoryStore
     let favorites: FavoritesStore
+    let ignoredUpdates: IgnoredUpdateStore
     let operations: OperationCoordinator
     let state: AppState
     private(set) var recovery: MutationRecovery = .none
@@ -47,12 +48,15 @@ final class AppEnvironment {
     let doctor: DoctorModel
     let brewfile: BrewfileModel
     let updater: AppUpdateController
+    let packageNotifications: PackageNotifications
 
     init(
         client: HomebrewClient? = nil,
         settings: SettingsStore = SettingsStore(),
-        history: HistoryStore = HistoryStore(),
-        favorites: FavoritesStore = FavoritesStore(),
+        history: HistoryStore,
+        favorites: FavoritesStore,
+        ignoredUpdates: IgnoredUpdateStore,
+        notificationDriver: (any PackageNotificationDriver)? = nil,
         updateDriver: (any AppUpdateDriver)? = SparkleUpdateDriver.makeIfConfigured()
     ) {
         // Page tasks can run before prepare(). They must already see the saved selection.
@@ -66,10 +70,13 @@ final class AppEnvironment {
         self.state = state
         self.history = history
         self.favorites = favorites
+        self.ignoredUpdates = ignoredUpdates
+        self.packageNotifications = PackageNotifications(settings: settings, directory: ignoredUpdates.directory,
+                                                         driver: notificationDriver)
         self.operations = operations
         self.system = SystemModel(client: client)
         self.library = PackageLibrary(client: client)
-        self.updates = UpdatesModel(client: client, operations: operations)
+        self.updates = UpdatesModel(client: client, operations: operations, ignored: ignoredUpdates)
         self.services = ServicesModel(client: client)
         self.taps = TapsModel(client: client, operations: operations)
         self.cleanup = CleanupModel(client: client)
@@ -103,8 +110,26 @@ final class AppEnvironment {
         // the Dock could claim four updates while the window showed nothing at all.
         await withTaskGroup { group in
             group.addTask { _ = await self.library.loadAll() }
-            group.addTask { await self.updates.refresh(silently: true) }
+            group.addTask { await self.refreshOutdatedInBackground() }
         }
+    }
+
+    var canNotifyPackageUpdates: Bool {
+        !operations.isRunning && recovery == .none && homebrewCheckPhase == nil &&
+            !updates.isCheckingRemaining && ignoredUpdates.persistenceError == nil
+    }
+
+    /// Only launch and the timer announce updates, never a user refresh or upgrade preflight.
+    func refreshOutdatedInBackground() async {
+        guard !Task.isCancelled, !system.isHomebrewMissing, !operations.isRunning,
+              homebrewCheckPhase == nil, !updates.isCheckingRemaining,
+              await updates.refresh(silently: true), canNotifyPackageUpdates else { return }
+        await packageNotifications.notifyIfNeeded(in: self)
+    }
+
+    func openNotifiedUpdates() {
+        updates.showAllUpdates()
+        state.select(.updates)
     }
 
     /// nil explicitly resets automatic detection. Validation alone never writes preferences.
@@ -308,11 +333,33 @@ final class AppEnvironment {
         await checkInterruption()
     }
 
+    private var historyExport: Task<Void, Never>?
+    var isExportingHistory: Bool { historyExport != nil }
+
+    func exportHistory(to url: URL) async {
+        guard !isExportingHistory else { return }
+        let task = Task {
+            do {
+                try await history.export(to: url)
+                state.show(Toast(tone: .success, title: "History exported", description: "\(url.lastPathComponent)"))
+            } catch {
+                Log.persistence.error("History export failed")
+                state.show(Toast(tone: .error, title: "Could not export history", description: "\(error.localizedDescription)"))
+            }
+        }
+        historyExport = task
+        await task.value
+        historyExport = nil
+    }
+
     func flushPersistence() async -> Bool {
+        await historyExport?.value
+        async let savedNotifications = packageNotifications.flushPersistence()
         async let savedHistory = history.flushPersistence()
         async let savedFavorites = favorites.flushPersistence()
-        let results = await (savedHistory, savedFavorites)
-        return results.0 && results.1
+        async let savedIgnored = ignoredUpdates.flushPersistence()
+        let results = await (savedHistory, savedFavorites, savedIgnored, savedNotifications)
+        return results.0 && results.1 && results.2 && results.3
     }
 
     /// Refreshes the caches that a package mutation invalidates.

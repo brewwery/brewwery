@@ -11,12 +11,45 @@ final class FeatureTests: XCTestCase {
     private var app: AppEnvironment { harness.environment }
 
     override func setUp() async throws {
-        harness = try AppTestHarness()
+        harness = try await AppTestHarness()
         await harness.assertUsingDouble()
     }
 
     override func tearDown() async throws {
         await harness?.tearDown()
+    }
+
+    func testHistoryExportReportsFailureAndCanRetry() async throws {
+        let entry = HistoryEntry(kind: .doctor, status: .success, title: "Doctor completed")
+        app.history.add(entry)
+        let blocker = harness.fake.directory.appendingPathComponent("blocked")
+        try Data("blocked".utf8).write(to: blocker)
+        await app.exportHistory(to: blocker.appendingPathComponent("history.json"))
+        XCTAssertFalse(app.isExportingHistory)
+        XCTAssertEqual(app.state.toasts.first?.tone, .error)
+        XCTAssertEqual(try Data(contentsOf: blocker), Data("blocked".utf8))
+
+        let url = harness.fake.directory.appendingPathComponent("export.json")
+        await app.exportHistory(to: url)
+        XCTAssertFalse(app.isExportingHistory)
+        XCTAssertEqual(app.state.toasts.first?.tone, .success)
+        let data = try Data(contentsOf: url)
+        XCTAssertTrue(String(decoding: data, as: UTF8.self).contains(entry.title))
+        XCTAssertEqual(app.history.entries.first?.id, entry.id)
+    }
+
+    func testHistoryKeepsLegacyEntriesSeparateAndSearchesTheirLogs() {
+        let entry = HistoryEntry(kind: .brewfileInstall, status: .interrupted, title: "Interrupted",
+                                 stdout: "Installing jq")
+        let other = HistoryEntry(kind: .brewfileInstall, status: .interrupted, title: "Interrupted",
+                                 stdout: "Installing redis")
+        let entries = [entry, other]
+        var filter = HistoryFilter(kind: .brewfileExport, status: .interrupted)
+        XCTAssertEqual(filter.groups(in: entries).map(\.id), [entry.id, other.id])
+        filter.query = "  JQ  "
+        XCTAssertEqual(filter.groups(in: entries).map(\.id), [entry.id])
+        filter.outcome = .updated
+        XCTAssertTrue(filter.groups(in: entries).isEmpty)
     }
 
     // MARK: - Operations

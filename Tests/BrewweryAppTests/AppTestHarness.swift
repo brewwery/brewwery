@@ -15,11 +15,16 @@ struct AppTestHarness {
     let directory: URL
     let suiteName: String
 
-    init(overrides: String = "") throws {
+    init(overrides: String = "") async throws {
+        try await self.init(fake: FakeBrew(overrides: overrides))
+    }
+
+    init(fake: FakeBrew, suiteName: String = "brewwery-app-tests-\(UUID().uuidString)",
+         notificationDriver: (any PackageNotificationDriver)? = nil, now: @escaping () -> Date = Date.init) async throws {
         _ = NSApplication.shared
-        fake = try FakeBrew(overrides: overrides)
+        self.fake = fake
         directory = fake.directory.appendingPathComponent("state", isDirectory: true)
-        suiteName = "brewwery-app-tests-\(UUID().uuidString)"
+        self.suiteName = suiteName
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
 
         let settings = SettingsStore(defaults: defaults)
@@ -27,11 +32,13 @@ struct AppTestHarness {
         // instead of clearing it.
         settings.customHomebrewPath = fake.executable.path
 
-        environment = AppEnvironment(
+        environment = await AppEnvironment(
             client: fake.makeClient(),
             settings: settings,
             history: HistoryStore(directory: directory),
-            favorites: FavoritesStore(directory: directory)
+            favorites: FavoritesStore(directory: directory),
+            ignoredUpdates: IgnoredUpdateStore(directory: directory, now: now),
+            notificationDriver: notificationDriver
         )
     }
 
@@ -42,10 +49,33 @@ struct AppTestHarness {
         XCTAssertEqual(detection.path, fake.executable.path, "tests must never reach the real Homebrew", file: file, line: line)
     }
 
-    func tearDown() async {
+    func tearDown(removeFixture: Bool = true) async {
         _ = await environment.flushPersistence()
         UserDefaults.standard.removePersistentDomain(forName: suiteName)
-        fake.cleanUp()
+        if removeFixture { fake.cleanUp() }
+    }
+
+    static let fixtureKey = "BREWWERY_TEST_UPDATES_FIXTURE"
+    static let phaseKey = "BREWWERY_TEST_UPDATES_PHASE"
+
+    /// Run the calling test in a fresh process sharing the isolated brew and state directory.
+    func launchProcess(_ test: XCTestCase, phase: String? = nil, testName: String = #function) async throws {
+        let method = testName.prefix { $0 != "(" }
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/xcrun")
+        process.arguments = ["xctest", "-XCTest", "\(String(reflecting: type(of: test)))/\(method)",
+                             Bundle(for: type(of: test)).bundlePath]
+        var env = ProcessInfo.processInfo.environment
+        env[Self.fixtureKey] = fake.fixtureID.uuidString
+        env[Self.phaseKey] = phase
+        env["BREWWERY_LIVE"] = "0"
+        process.environment = env
+        try process.run()
+        defer { if process.isRunning { process.terminate(); process.waitUntilExit() } }
+        let deadline = ContinuousClock.now + .seconds(30)
+        while process.isRunning && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(40)) }
+        guard !process.isRunning else { return XCTFail("Timed out waiting for the isolated app") }
+        XCTAssertEqual(process.terminationStatus, 0)
     }
 
     // MARK: - Rendering

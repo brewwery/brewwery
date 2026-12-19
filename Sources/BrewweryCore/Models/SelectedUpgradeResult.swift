@@ -1,5 +1,28 @@
 import Foundation
 
+/// A read-only record of the old versions, not permission to run an upgrade.
+public struct RemainingUpgrade: Hashable, Codable, Sendable {
+    public let installation: HomebrewInstallation
+    public let items: [OutdatedPackage]
+
+    /// A filtered view can narrow the receipt but must never add a target to it.
+    public func restricted(to results: [SelectedUpgradeResult]) -> Self? {
+        Self(installation: installation, selection: items, results: results)
+    }
+
+    init?(installation: HomebrewInstallation, selection: [OutdatedPackage], results: [SelectedUpgradeResult]) {
+        let remaining = Set(results.compactMap { result -> String? in
+            switch result.outcome {
+            case .unchanged, .notRun: result.id
+            case .updated, .unverified: nil
+            }
+        })
+        self.items = selection.filter { remaining.contains($0.id) }
+        guard !items.isEmpty else { return nil }
+        self.installation = installation
+    }
+}
+
 public struct SelectedUpgradeResult: Identifiable, Hashable, Codable, Sendable {
     public enum Outcome: Hashable, Codable, Sendable {
         case updated(from: [String], to: String)

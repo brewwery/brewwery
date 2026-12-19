@@ -15,14 +15,19 @@ struct RootView: View {
         VStack(spacing: 0) {
             WindowTopStrip()
             RecoveryBanner()
-            if brewwery.favorites.persistenceError != nil || brewwery.history.persistenceError != nil {
+            if brewwery.favorites.persistenceError != nil || brewwery.history.persistenceError != nil
+                || brewwery.ignoredUpdates.persistenceError != nil || brewwery.packageNotifications.hasUnsavedChanges {
                 HStack {
                     Image(systemName: "exclamationmark.triangle")
                     Text("Local data could not be loaded or saved. Keep Brewwery open and retry.")
                     Spacer()
                     Button("Retry") {
-                        brewwery.favorites.retryPersistence()
-                        brewwery.history.retryPersistence()
+                        Task {
+                            await brewwery.favorites.retryPersistence()
+                            await brewwery.history.retryPersistence()
+                            await brewwery.updates.retryIgnoredUpdates()
+                            _ = await brewwery.packageNotifications.flushPersistence()
+                        }
                     }
                     .brewweryButton(.secondary)
                 }
