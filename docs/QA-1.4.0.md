@@ -115,11 +115,28 @@ This count is for the scripted fixture, not a measurement of a standard installa
    survived, and there was no pending operation. The installed executable in
    `/Applications` was unchanged. The temporary server and test profiles were retired.
 
-## Remaining release checks
+## Public delivery
 
-1. Finish hands-on keyboard, VoiceOver, Reduce Motion and translation checks. A real
-   Intel Mac, macOS 14, a fresh macOS account and mutations against a disposable
-   Homebrew installation were not part of this run.
-2. After approval, publish the GitHub release and verify an independent download
-   against the final SHA-256. Only then promote the website, docs and appcast.
-   Verify update discovery against the public feed separately.
+- [CI](https://github.com/brewwery/brewwery/actions/runs/50608557136) passed for
+  `435dece`, the commit tagged [v1.4.0](https://github.com/brewwery/brewwery/releases/tag/v1.4.0).
+  An independent download from GitHub matched the final DMG and the published
+  checksum file: 7,915,000 bytes, SHA-256
+  `41c21fba1996b3b3ccb8768cbc9fb515cd5dfc767041daec88ee8920846d851e`.
+- Deployed site `cdb9d9d` and docs `9ef2fe3` while the stable feed still offered
+  1.3.0. Checked both public changelogs, the upgrade guide, the Pagefind script
+  and its 13-page index. The website mirror, header and download page links
+  all returned the same DMG as GitHub.
+- Only then did site `ccecd5e` publish the [stable feed](https://www.brewwery.com/appcast.xml).
+  The public XML matched the staged feed byte for byte. Downloaded the enclosure
+  again from its published URL and verified build 140, minimum macOS 14.0, size,
+  SHA-256 and EdDSA signature. Builds 130 and 140 have the same public key.
+- Sparkle CLI `--probe` on a temporary copy of build 130 with isolated defaults
+  and no feed override changed from `No new update available!` to `Update available!`.
+  The copy stayed at 130. The separate install and relaunch test above used
+  the same DMG via a local feed.
+
+## Remaining scope
+
+Finish hands-on keyboard, VoiceOver, Reduce Motion and translation checks. A real
+Intel Mac, macOS 14, a fresh macOS account and mutations against a disposable
+Homebrew installation were not part of this run.
