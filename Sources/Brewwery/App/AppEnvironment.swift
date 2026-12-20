@@ -128,6 +128,7 @@ final class AppEnvironment {
     }
 
     func openNotifiedUpdates() {
+        updates.clearSelection()
         updates.showAllUpdates()
         state.select(.updates)
     }

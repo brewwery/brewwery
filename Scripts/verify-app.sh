@@ -26,11 +26,15 @@ fi
 for resource in AppIcon.icns MenuBarIcon.png WordmarkDark.png WordmarkLight.png LICENSE.txt Sparkle-LICENSE.txt; do
   test -s "$APP/Contents/Resources/$resource"
 done
-for language in en de; do
-  # Source-language literals need only a stringsdict when the catalog has plurals.
-  test -s "$APP/Contents/Resources/$language.lproj/Localizable.strings" ||
-    test -s "$APP/Contents/Resources/$language.lproj/Localizable.stringsdict"
+index=0
+while language="$(plutil -extract "CFBundleLocalizations.$index" raw -o - "$PLIST" 2>/dev/null)"; do
+  catalog="$APP/Contents/Resources/$language.lproj/Localizable"
+  # Source-language literals are embedded in the executable, but plurals are not.
+  test -s "$catalog.stringsdict"
+  [[ "$language" == en ]] || test -s "$catalog.strings"
+  index=$((index + 1))
 done
+test "$index" -gt 0
 test -d "$APP/Contents/Frameworks/Sparkle.framework"
 codesign --verify --deep --strict "$APP"
 echo "==> Verified packaged executable: $INFO"

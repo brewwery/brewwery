@@ -268,7 +268,8 @@ version exclusion. A snooze expires at its deadline, including across a restart.
 removes the rule without running a command or restoring an old selection.
 
 **Why.** An unrestricted `brew upgrade` cannot honour these preferences. Upgrade all
-uses the same named, kind-specific commands and preflight as Upgrade selected. It never
+and single-row Upgrade in Updates use the same named, kind-specific commands and
+preflight as Upgrade selected. A confirmation never
 adds a newly eligible package after confirmation. Unreadable preferences block bulk
 upgrades until recovery. Counts, Dashboard and Review remaining use the same eligible
 rows. This only limits direct targets: Homebrew still controls dependencies and
@@ -282,7 +283,8 @@ commands run outside Brewwery.
 Brewwery is running, the interval is configurable independently of notifications.
 Request macOS permission only on explicit opt-in. Group newly eligible rows from
 `UpdatesModel.availableUpdates` into one local notification. Clicking it opens the
-unfiltered Updates page without running an upgrade. Sparkle is independent.
+unfiltered Updates page without retaining a previous selection or running an upgrade.
+Sparkle is independent.
 
 **Why.** The number of available updates can stay the same as versions change. Store
 accepted requests in `notified-updates.json` by installation, kind, name and offered
@@ -314,7 +316,8 @@ include a package the user did not select.
 background writes. Discard a late read if the in-memory revision changed. Load local
 preferences before starting Homebrew checks. Export a snapshot of all History entries
 on a separate worker, excluding local selection IDs and review metadata. Write the
-destination atomically, allow only one export at a time and wait for it on normal quit.
+destination atomically outside the app's state directory, allow only one export at a time
+and wait for it on normal quit. The export envelope is not a valid persistence file.
 
 **Why.** A large log should not block the UI, and a slow export destination should
 not delay local saves. The shareable format remains independent of view filters.

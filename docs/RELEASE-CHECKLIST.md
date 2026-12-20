@@ -1,12 +1,10 @@
 # Native Release Checklist
 
-## 1.3.0 scope
+## 1.4.0 scope
 
-Local **1.2.0 / 120 -> 1.3.0 / 130** QA passed with the final notarized DMG.
-Sparkle CLI downloaded and installed it from a loopback feed, relaunched the test
-app and preserved the QA profile. Public download verification and discovery from
-1.2.0 passed separately. See [release QA](QA-1.3.0.md) and
-[release notes](release-notes/v1.3.0.md).
+Target **1.3.0 / 130 -> 1.4.0 / 140**. Track the local checks and pending release gates
+in [release QA](QA-1.4.0.md). See [release notes](release-notes/v1.4.0.md) for user-facing
+changes. Do not promote the public feed or downloads until the final DMG is verified.
 
 ## Automated gates
 
@@ -31,7 +29,12 @@ is a build/test result, not a notarized public release.
 ## Manual release gates
 
 - Launch the exact packaged app, confirm Settings/About version and build, credit link,
-  licenses, English/German and both themes.
+  licenses, English/German/French/Spanish/Portuguese and both themes.
+- At 960 x 680, check Updates with bulk selection and History with filters. Verify the
+  tab order, menu labels, keyboard focus, VoiceOver descriptions and reduced motion.
+- In an isolated profile, retry only unchanged or skipped targets after a restart.
+  Confirm ignored, snoozed and pinned packages are not bulk targets or notification
+  candidates. Check macOS authorization, delivery, click-through and deduplication.
 - Check the single-cask Actions drawer, both stages of Check for updates and the
   selected-upgrade report in History after a restart. Verify Donate below Settings
   opens the expected PayPal profile without a preset amount. Do not send payment.
@@ -62,8 +65,8 @@ is a build/test result, not a notarized public release.
 ## Remaining boundaries
 
 - Favorites/History autosaves encode and write atomically on a serial background queue.
-  Pending changes are coalesced and normal quit waits for completion. Initial JSON reads and
-  explicit History export remain synchronous. Power loss/force-quit can lose an unwritten
+  Pending changes are coalesced and normal quit waits for completion. JSON loads and
+  History exports run off the main actor. Power loss/force-quit can lose an unwritten
   snapshot; atomic replacement preserves the previous valid file, not unsaved memory.
 - Persistence tests require six main-actor responses during off-main encoding;
   they are not real-device disk latency or throughput benchmarks.

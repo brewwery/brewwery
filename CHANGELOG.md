@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 1.4.0
+
+2026-12-20, build 140. [Release and downloads](https://github.com/brewwery/brewwery/releases/tag/v1.4.0).
+See [release notes](docs/release-notes/v1.4.0.md) and [release QA](docs/QA-1.4.0.md).
 
 - **Review remaining** in the progress panel and History prepares a new selection for
   unchanged or skipped packages that still match the same Homebrew installation and
@@ -26,6 +29,11 @@
   package result. **Review remaining** only considers the matching rows.
 - Local JSON reads and History exports run in the background. Export saves the
   full history in the existing JSON format, regardless of the active filters.
+- The macOS app now also speaks French, Spanish and Portuguese. Long action bars
+  wrap in narrow windows and keyboard focus is visible before selecting a table row.
+- A single **Upgrade** in Updates rechecks the exact package kind, version, visibility
+  and Homebrew installation before running. Opening a notification clears old selections.
+- History exports cannot overwrite the app's own state files.
 
 ## 1.3.0
 

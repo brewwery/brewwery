@@ -122,6 +122,20 @@ final class SelectedUpgradeTests: XCTestCase {
         XCTAssertEqual(actual, expected, "compare every version and pin, not just argv", line: line)
     }
 
+    func testSingleUpgradeRechecksVisibilityAndTargetsOnlyTheConfirmedKind() async throws {
+        let formula = try row("formula:redis")
+        let approved = try XCTUnwrap(app.updates.singleUpgradeForConfirmation(formula))
+        app.updates.setVisibility(.ignoreVersion, for: formula)
+        XCTAssertNil(app.updates.singleUpgradeForConfirmation(formula))
+        await app.upgradeSelected(approved)
+        XCTAssertEqual(try commands(), [])
+        try select("formula:jq")
+        let cask = try XCTUnwrap(app.updates.singleUpgradeForConfirmation(row("cask:redis")))
+        await app.upgradeSelected(cask)
+        XCTAssertEqual(try commands(), ["upgrade|--cask|redis"])
+        try assertChangedOnly(["cask:redis"])
+    }
+
     func testMixedConfirmedSelectionChangesOnlyThreeOfSevenPackages() async throws {
         try select("cask:iterm2", "formula:redis", "formula:jq", "formula:jq", "formula:postgresql@17")
         let original = try selection()

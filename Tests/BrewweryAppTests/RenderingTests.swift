@@ -25,6 +25,20 @@ final class RenderingTests: XCTestCase {
         await harness?.tearDown()
     }
 
+    func testLongUpdateActionsWrapAtMinimumWindowWidth() async throws {
+        let header = PageHeader(title: "Updates", filter: .constant("")) {
+            ActionButton(title: "Actualiser la liste", systemImage: "arrow.clockwise") {}
+            ActionButton(title: "Rechercher des mises à jour", systemImage: "arrow.triangle.2.circlepath") {}
+            ActionButton(title: "Tout mettre à jour", systemImage: "arrow.down.circle") {}
+        }
+        let width = Metrics.minimumWindowSize.width - Metrics.sidebarWidth - 2 * Metrics.contentPadding - 1
+        let view = NSHostingController(rootView: header.environment(app))
+        let compact = view.sizeThatFits(in: CGSize(width: width, height: 500))
+        let wide = view.sizeThatFits(in: CGSize(width: 1400, height: 500))
+        XCTAssertLessThanOrEqual(compact.width, width)
+        XCTAssertGreaterThanOrEqual(compact.height - wide.height, Metrics.controlHeight * 2)
+    }
+
     func testEveryPageRendersInBothThemes() async throws {
         for appearance in [NSAppearance.Name.darkAqua, .aqua] {
             let theme = appearance == .darkAqua ? "dark" : "light"

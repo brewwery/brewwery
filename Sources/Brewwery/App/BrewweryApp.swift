@@ -9,12 +9,13 @@ struct BrewweryApp: App {
 
     @MainActor
     private static func makeEnvironment() async -> AppEnvironment {
-        if let qa = QALaunch.current { return await qa.makeEnvironment() }
+        let notifications = SystemPackageNotifications.isAvailable ? SystemPackageNotifications() : nil
+        if let qa = QALaunch.current { return await qa.makeEnvironment(notificationDriver: notifications) }
         #if DEBUG
         if let demo = DemoLaunch.current { return await demo.makeEnvironment() }
         #endif
         return await AppEnvironment(history: HistoryStore(), favorites: FavoritesStore(), ignoredUpdates: IgnoredUpdateStore(),
-                                    notificationDriver: SystemPackageNotifications.isAvailable ? SystemPackageNotifications() : nil)
+                                    notificationDriver: notifications)
     }
 
     var body: some Scene {

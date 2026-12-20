@@ -58,7 +58,8 @@ struct BrewweryTable<Item: Identifiable & Hashable>: View {
         .clipShape(RoundedRectangle(cornerRadius: Metrics.cardRadius, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: Metrics.cardRadius, style: .continuous)
-                .strokeBorder(BrewweryColor.border, lineWidth: 1)
+                .strokeBorder(isFocused ? Color(nsColor: .keyboardFocusIndicatorColor) : BrewweryColor.border,
+                              lineWidth: isFocused ? 2 : 1)
         )
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text(accessibilityLabel))
@@ -90,8 +91,7 @@ struct BrewweryTable<Item: Identifiable & Hashable>: View {
             }
             .frame(maxHeight: maxHeight)
             .focusable()
-            // Clicking a row's button focuses the table; the system ring would then outline the
-            // whole table. The selected-row highlight already shows keyboard position.
+            // Draw focus inside the table border, even before the first arrow key selects a row.
             .focusEffectDisabled()
             .focused($isFocused)
             .onKeyPress(.upArrow) { move(by: -1, proxy: proxy) }

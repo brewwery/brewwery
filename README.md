@@ -3,10 +3,10 @@
 Homebrew, without the terminal. A native macOS Homebrew GUI built with Swift 6, SwiftUI and
 AppKit. No Electron, Node, Rust runtime, WebView or JavaScript bridge.
 
-**Latest public release: [Brewwery 1.3.0 (build 130)](https://github.com/brewwery/brewwery/releases/tag/v1.3.0)**
+**Latest public release: [Brewwery 1.4.0 (build 140)](https://github.com/brewwery/brewwery/releases/tag/v1.4.0)**
 is a signed, notarized universal app for macOS 14 or later. See the
-[1.3.0 release notes](docs/release-notes/v1.3.0.md) and
-[release verification](docs/QA-1.3.0.md). Earlier changes are in the
+[1.4.0 release notes](docs/release-notes/v1.4.0.md) and
+[release verification](docs/QA-1.4.0.md). Earlier changes are in the
 [changelog](CHANGELOG.md).
 
 - On **Updates**, select formulae and casks and choose **Upgrade selected**. Review the
@@ -26,9 +26,15 @@ is a signed, notarized universal app for macOS 14 or later. See the
 
 * Packages and casks: search, inspect, install, uninstall and upgrade with confirmation.
 * Discover collections, local Favorites, leaves, installed dependents and formula pinning.
-* Services, taps, cleanup preview, Doctor and local operation History with JSON export.
+* Services, taps, cleanup preview and Doctor.
+* Filter updates, ignore a version or snooze a package for seven days. Upgrade all
+  lists the active targets before confirmation. Ignored and pinned rows are excluded.
+* Opt into macOS notifications for newly available package versions while Brewwery runs.
+* Search History by package or log text, inspect grouped results, review remaining
+  packages after a restart and export the full operation log as JSON.
 * Read/export Brewfiles and install missing supported entries from a validated install list.
-* Live progress and cancellation, Dock update count, dark/light/system themes and English/German.
+* Live progress and cancellation, Dock update count and dark/light/system themes.
+* English, German, French, Spanish and Portuguese in packaged builds.
 * Report a problem with a preview you review before opening an email or GitHub issue.
 
 ## Install
@@ -71,14 +77,16 @@ open dist/Brewwery.app
 For an isolated first-launch/restart check of that exact bundle:
 
 ```bash
-dist/Brewwery.app/Contents/MacOS/Brewwery --qa-profile clean-130 -ApplePersistenceIgnoreState YES
+dist/Brewwery.app/Contents/MacOS/Brewwery --qa-profile clean-140 -ApplePersistenceIgnoreState YES
 ```
 
 Use a new profile name for each clean-install pass. QA profiles keep Favorites/History in
 `~/Library/Application Support/Brewwery QA/<name>/` and preferences in
 `com.brewwery.qa.<name>`. The window title identifies the QA profile, window-frame autosaving
 is disabled and Sparkle is not started. Quit and repeat the command with the same name to
-check persistence. Ordinary launches still use your normal profile. QA profiles do **not**
+check persistence. Package notifications are off by default. Each profile has its own
+preference and delivery records. macOS authorization and Notification Center belong to the app,
+not the profile. Ordinary launches still use your normal profile. QA profiles do **not**
 sandbox Homebrew: do not run install, uninstall or other mutations against your working
 installation. They also do not replace a fresh macOS account or Gatekeeper test.
 
@@ -222,14 +230,16 @@ Sparkle to check the Brewwery appcast and download app updates; automatic checks
 disabled in Settings. Opening homepages, the website, GitHub or email is user-initiated.
 The website has its own analytics policy, separate from the desktop application.
 
-**Local data:** settings use UserDefaults; Favorites and History are JSON files under
-`~/Library/Application Support/Brewwery/`. They are not uploaded. JSON encoding, recovery
+**Local data:** settings use UserDefaults. Favorites, History, ignored and snoozed updates,
+and the record of notified versions are stored locally under
+`~/Library/Application Support/Brewwery/`. They are not uploaded. JSON reads, encoding, recovery
 copies and atomic writes use a serial utility queue; rapid changes keep only the latest
 pending snapshot per store. Normal quit waits for pending writes. Write errors retain
 changes in memory and show Retry; quitting after a failed save requires an explicit choice
 to discard them. Unreadable JSON is copied to an `.unreadable-<UUID>.bak` file before a later
-save replaces it. Force-quit or power loss can still lose changes not yet written. Initial
-loads and manual History export remain synchronous. Review diagnostics before sharing them.
+save replaces it. Force-quit or power loss can still lose changes not yet written.
+History export runs separately in the background and includes all entries, even when the
+view is filtered. Review command output for private information before sharing it.
 
 ## Credits and License
 
@@ -240,6 +250,7 @@ to both the project license and Sparkle's bundled third-party notices.
 
 ## Documentation
 
+* [1.4.0 release QA](docs/QA-1.4.0.md) - Smart Updates, notifications, localization and upgrading from 1.3.0
 * [1.3.0 release QA](docs/QA-1.3.0.md) - installation safety, partial upgrades, public downloads and Sparkle discovery
 * [1.1.1 local QA](docs/QA-1.1.1.md) - verified results and remaining manual checks
 * [1.2.0 local QA](docs/QA-1.2.0.md) - packaged 1.1.1-to-1.2.0 replacement, restart and updater limits

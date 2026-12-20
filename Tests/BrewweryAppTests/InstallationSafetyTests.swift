@@ -64,6 +64,16 @@ final class InstallationSafetyTests: XCTestCase {
         await app.checkBrewfile()
     }
 
+    func testSingleUpgradeRejectsChangedInstallationEvenWithIdenticalVersions() async throws {
+        await app.updates.refresh()
+        let row = try XCTUnwrap(app.updates.updates.first { $0.name == "jq" })
+        let approved = try XCTUnwrap(app.updates.singleUpgradeForConfirmation(row))
+        _ = await app.client.setCustomPath(other.executable.path)
+        await app.upgradeSelected(approved)
+        XCTAssertTrue(log(harness.fake).isEmpty)
+        XCTAssertTrue(log(other).isEmpty)
+    }
+
     func testNoAutomaticFallbackForCleanupOrBufferedMutation() async throws {
         let detector = HomebrewDetector(customPath: harness.fake.executable.path, candidatePaths: [other.executable.path],
                                         environment: ["PATH": harness.fake.directory.path])

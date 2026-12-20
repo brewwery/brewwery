@@ -178,6 +178,12 @@ final class UpdatesModel {
         isLoading = false
     }
 
+    func singleUpgradeForConfirmation(_ row: OutdatedPackage) -> UpgradeSelection? {
+        guard canEditSelection, !isReviewingRemaining, let installation,
+              visibleUpdates.contains(row), isAvailable(row) else { return nil }
+        return UpgradeSelection([row], installation: installation)
+    }
+
     func selectionForConfirmation() -> UpgradeSelection? {
         guard canEditSelection, let installation else { return nil }
         return UpgradeSelection(visibleUpdates.filter { selectedIDs.contains($0.id) && isAvailable($0) }, installation: installation)

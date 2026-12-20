@@ -16,9 +16,11 @@ public final class HistoryStore {
 
     nonisolated static let maximumEntries = 100
     private let persistence: JSONPersistence<[HistoryEntry]>
+    private let storageDirectory: URL
 
     public init(fileName: String = "history.json", directory: URL? = nil) async {
-        self.persistence = JSONPersistence(store: JSONFileStore(fileName: fileName, directory: directory ?? brewweryApplicationSupportDirectory()))
+        storageDirectory = directory ?? brewweryApplicationSupportDirectory()
+        persistence = JSONPersistence(store: JSONFileStore(fileName: fileName, directory: storageDirectory))
         await reload()
     }
 
@@ -76,7 +78,14 @@ public final class HistoryStore {
 
     /// A slow export destination must not hold up the app's own persistence queue.
     public func export(to url: URL) async throws {
-        try await Task.detached(priority: .utility) { [entries] in
+        try await Task.detached(priority: .utility) { [entries, storageDirectory] in
+            // An export is not a restorable store. Protect all state files, including the operation journal.
+            let state = storageDirectory.resolvingSymlinksInPath().standardizedFileURL.path
+            let parent = url.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL.path
+            let targetParent = url.resolvingSymlinksInPath().standardizedFileURL.deletingLastPathComponent().path
+            guard [parent, targetParent].allSatisfy({ $0.caseInsensitiveCompare(state) != .orderedSame }) else {
+                throw CocoaError(.fileWriteNoPermission, userInfo: [NSFilePathErrorKey: url.path])
+            }
             try Self.exportData(entries).write(to: url, options: .atomic)
         }.value
     }

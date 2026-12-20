@@ -39,6 +39,34 @@ final class PackageNotificationTests: XCTestCase {
         return harness
     }
 
+    func testQAProfileUsesItsOwnNotificationPreferenceAndReceipts() async throws {
+        let fake = try FakeBrew()
+        defer { fake.cleanUp() }
+        try fake.setOutdated(formulae: ["jq"])
+        let profile = QALaunch(name: "notifications-\(fake.fixtureID)")
+        defer {
+            UserDefaults.standard.removePersistentDomain(forName: profile.preferencesSuite)
+            try? FileManager.default.removeItem(at: profile.directory)
+        }
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: profile.preferencesSuite))
+        defaults.set(fake.executable.path, forKey: SettingsStore.Key.customHomebrewPath)
+        let app = await profile.makeEnvironment(notificationDriver: center)
+        XCTAssertTrue(app.packageNotifications.isAvailable)
+        XCTAssertFalse(app.settings.notifyPackageUpdates)
+        let detection = await app.client.detect()
+        XCTAssertEqual(detection.path, fake.executable.path)
+        await app.prepare()
+        XCTAssertTrue(center.requests.isEmpty)
+        await app.packageNotifications.setEnabled(true)
+        await app.refreshOutdatedInBackground()
+        XCTAssertEqual(center.requests.map(\.content.body), ["jq"])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: profile.directory.appendingPathComponent("notified-updates.json").path))
+        let reopened = await profile.makeEnvironment(notificationDriver: center)
+        XCTAssertTrue(reopened.settings.notifyPackageUpdates)
+        await reopened.prepare()
+        XCTAssertEqual(center.requests.count, 1)
+    }
+
     func testNoDuplicatesAfterRestartAndNoIgnoredSnoozedOrPinnedTargets() async throws {
         let env = ProcessInfo.processInfo.environment
         guard let id = env[AppTestHarness.fixtureKey] else {
@@ -246,6 +274,9 @@ final class PackageNotificationTests: XCTestCase {
         XCTAssertEqual(app.state.page, .updates)
         XCTAssertFalse(app.updates.hasFilter)
         XCTAssertEqual(app.updates.visibleUpdates.map(\.name), ["jq"])
+        app.updates.selectAllVisible()
+        XCTAssertEqual(app.updates.selectedIDs, ["formula:jq"])
+        app.openNotifiedUpdates()
         XCTAssertTrue(app.updates.selectedIDs.isEmpty)
         XCTAssertTrue(app.history.entries.isEmpty)
     }

@@ -193,9 +193,15 @@ struct PageHeader<Actions: View>: View {
             VStack(alignment: .leading, spacing: Metrics.rowSpacing) {
                 heading
                     .frame(maxWidth: .infinity, alignment: .leading)
-                HStack {
-                    Spacer(minLength: 0)
-                    controls
+                ViewThatFits(in: .horizontal) {
+                    HStack {
+                        Spacer(minLength: 0)
+                        controls
+                    }
+                    FlowLayout(spacing: Metrics.tightSpacing) {
+                        actions
+                        searchControls
+                    }
                 }
             }
         }
@@ -207,6 +213,7 @@ struct PageHeader<Actions: View>: View {
                 .font(BrewweryFont.pageTitle)
                 .foregroundStyle(BrewweryColor.foreground)
                 .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
             if let subtitle {
                 Text(subtitle)
                     .font(BrewweryFont.body)
@@ -227,6 +234,15 @@ struct PageHeader<Actions: View>: View {
                     .padding(.horizontal, 2)
             }
 
+            searchControls
+        }
+        // The controls keep their intrinsic width: a long subtitle wraps onto a second
+        // line instead of squeezing "Check for updates" into "Check for up...".
+        .fixedSize()
+    }
+
+    private var searchControls: some View {
+        HStack(spacing: Metrics.tightSpacing) {
             if let filter {
                 HeaderFilterField(placeholder: filterPlaceholder, text: filter)
             } else {
@@ -234,9 +250,6 @@ struct PageHeader<Actions: View>: View {
             }
             SettingsButton()
         }
-        // The controls keep their intrinsic width: a long subtitle wraps onto a second
-        // line instead of squeezing "Check for updates" into "Check for up...".
-        .fixedSize()
     }
 }
 

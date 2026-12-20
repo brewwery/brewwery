@@ -11,7 +11,6 @@ struct UpdatesView: View {
     @Environment(AppEnvironment.self) private var brewwery
 
     private enum Pending: Equatable {
-        case upgradeOne(PackageReference)
         case upgradeSelected(UpgradeSelection)
         case metadata
         case unpin(String)
@@ -166,25 +165,39 @@ struct UpdatesView: View {
     }
 
     private var selectionToolbar: some View {
-        HStack(spacing: Metrics.rowSpacing) {
-            Button("Select all visible") { updates.selectAllVisible() }
-                .brewweryButton(.secondary, height: Metrics.compactControlHeight)
-                .disabled(!updates.canSelectAll)
-            Text("\(updates.selectedIDs.count) selected")
-                .font(BrewweryFont.controlLabel)
-            if !updates.selectedIDs.isEmpty {
-                Button("Clear selection") { updates.clearSelection() }
-                    .brewweryButton(.ghost, height: Metrics.compactControlHeight)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: Metrics.rowSpacing) {
+                selectionControls
+                Spacer(minLength: 0)
+                upgradeSelectionButton
             }
-            Spacer()
-            ActionButton(title: "Upgrade selected", systemImage: "arrow.down.circle", variant: .primary) {
-                guard let selection = updates.selectionForConfirmation() else { return }
-                pending = .upgradeSelected(selection)
-                confirmation = .upgradeSelection(selection)
+            FlowLayout(spacing: Metrics.rowSpacing) {
+                selectionControls
+                upgradeSelectionButton
             }
-            .disabled(updates.selectedIDs.isEmpty)
         }
         .disabled(isBusy)
+    }
+
+    @ViewBuilder private var selectionControls: some View {
+        Button("Select all visible") { updates.selectAllVisible() }
+            .brewweryButton(.secondary, height: Metrics.compactControlHeight)
+            .disabled(!updates.canSelectAll)
+        Text("\(updates.selectedIDs.count) selected")
+            .font(BrewweryFont.controlLabel)
+        if !updates.selectedIDs.isEmpty {
+            Button("Clear selection") { updates.clearSelection() }
+                .brewweryButton(.ghost, height: Metrics.compactControlHeight)
+        }
+    }
+
+    private var upgradeSelectionButton: some View {
+        ActionButton(title: "Upgrade selected", systemImage: "arrow.down.circle", variant: .primary) {
+            guard let selection = updates.selectionForConfirmation() else { return }
+            pending = .upgradeSelected(selection)
+            confirmation = .upgradeSelection(selection)
+        }
+        .disabled(updates.selectedIDs.isEmpty)
     }
 
     private var table: some View {
@@ -320,19 +333,18 @@ struct UpdatesView: View {
     }
 
     private func request(upgrade update: OutdatedPackage) {
-        let reference = PackageReference(name: update.name, kind: update.kind)
-        pending = .upgradeOne(reference)
+        guard let selection = updates.singleUpgradeForConfirmation(update) else { return }
+        pending = .upgradeSelected(selection)
         confirmation = ConfirmationRequest(
             title: "Upgrade \(update.name)?",
             message: "Brewwery will run",
-            command: HomebrewCommand.upgrade(reference).displayCommand(),
+            commands: selection.commands.map { $0.displayCommand() },
             confirmLabel: "Upgrade"
         )
     }
 
     private func confirm(_ action: Pending) async {
         switch action {
-        case .upgradeOne(let reference): await brewwery.upgradePackage(reference)
         case .upgradeSelected(let selection): await brewwery.upgradeSelected(selection)
         case .metadata: await brewwery.refreshHomebrewMetadata()
         case .unpin(let name): await brewwery.setPinned(false, formula: name)

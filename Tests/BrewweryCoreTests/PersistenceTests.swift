@@ -71,10 +71,34 @@ final class PersistenceTests: XCTestCase {
         _ = await history.flushPersistence()
     }
 
+    func testHistoryExportCannotReplaceStateEvenThroughSymlinks() async throws {
+        let state = directory.appendingPathComponent("state", isDirectory: true)
+        let history = await HistoryStore(directory: state)
+        let entry = history.add(HistoryEntry(kind: .doctor, status: .success, title: "Healthy"))
+        _ = await history.flushPersistence()
+        let original = state.appendingPathComponent("history.json")
+        let alias = directory.appendingPathComponent("alias.json")
+        try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: original)
+        let link = directory.appendingPathComponent("linked-state", isDirectory: true)
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: state)
+        for url in [original, alias, link.appendingPathComponent("pending-operation.json")] {
+            do {
+                try await history.export(to: url)
+                XCTFail("Export should not write app state: \(url)")
+            } catch {
+                XCTAssertEqual((error as? CocoaError)?.code, .fileWriteNoPermission)
+            }
+        }
+        let reloaded = await HistoryStore(directory: state)
+        XCTAssertEqual(reloaded.entries.map(\.id), [entry.id])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: state.appendingPathComponent("pending-operation.json").path))
+    }
+
     func testHistoryClearsAndExports() async throws {
         let name = makeStoreName()
         defer { removeStore(named: name) }
-        let history = await HistoryStore(fileName: name, directory: directory)
+        let state = directory.appendingPathComponent("state", isDirectory: true)
+        let history = await HistoryStore(fileName: name, directory: state)
         history.add(HistoryEntry(kind: .doctor, status: .success, title: "Doctor completed: healthy"))
         _ = await history.flushPersistence()
 
@@ -86,7 +110,7 @@ final class PersistenceTests: XCTestCase {
         history.clear()
         XCTAssertTrue(history.entries.isEmpty)
         _ = await history.flushPersistence()
-        let cleared = await HistoryStore(fileName: name, directory: directory)
+        let cleared = await HistoryStore(fileName: name, directory: state)
         XCTAssertTrue(cleared.entries.isEmpty)
     }
 

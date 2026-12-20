@@ -30,13 +30,19 @@ final class LocalizationTests: XCTestCase {
 
     func testShippedLanguagesAreComplete() throws {
         let languages = try shippedLanguages()
-        XCTAssertFalse(languages.isEmpty)
+        XCTAssertEqual(Set(languages), ["de", "es", "fr", "pt"])
         let strings = try catalog()
 
         for language in languages {
             let missing = strings.keys.filter { key in
-                let localizations = strings[key]?["localizations"] as? [String: Any]
-                return localizations?[language] == nil
+                let localizations = strings[key]?["localizations"] as? [String: [String: Any]]
+                guard let translation = localizations?[language] else { return true }
+                let values = Self.values(of: translation)
+                let forms = Set(values.map { $0.0 })
+                if localizations?["en"]?["variations"] != nil && !forms.isSuperset(of: ["one", "other"]) {
+                    return true
+                }
+                return values.isEmpty || values.contains { $0.1.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
             }
             XCTAssertEqual(missing.sorted(), [], "\(language): untranslated keys")
         }
@@ -66,12 +72,14 @@ final class LocalizationTests: XCTestCase {
 
     /// `(form, text)` pairs: `value` for a plain string, the plural category otherwise.
     private static func values(of localization: [String: Any]) -> [(String, String)] {
-        if let unit = localization["stringUnit"] as? [String: Any], let value = unit["value"] as? String {
+        if let unit = localization["stringUnit"] as? [String: Any], unit["state"] as? String == "translated",
+           let value = unit["value"] as? String {
             return [("value", value)]
         }
         let plural = (localization["variations"] as? [String: Any])?["plural"] as? [String: Any] ?? [:]
         return plural.compactMap { form, variation in
             let unit = (variation as? [String: Any])?["stringUnit"] as? [String: Any]
+            guard unit?["state"] as? String == "translated" else { return nil }
             return (unit?["value"] as? String).map { (form, $0) }
         }
     }
