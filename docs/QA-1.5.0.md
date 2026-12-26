@@ -116,9 +116,34 @@ swift Scripts/test-appcast.swift "$PWD/Scripts/verify-appcast.swift"
 5. The installed executable in `/Applications` stayed on 1.4.0 with the same
    SHA-256. Stopped the loopback server and retired the temporary profiles.
 
+## Public delivery
+
+- [Native CI](https://github.com/brewwery/brewwery/actions/runs/51972813116) passed for
+  `45fd3ab`, the commit tagged [v1.5.0](https://github.com/brewwery/brewwery/releases/tag/v1.5.0).
+  The clean local checkout passed 331 tests plus the opt-in AppKit menu
+  test, all 16 appcast verifier cases and universal packaging checks.
+- Published the notarized DMG and checksum file as a stable GitHub release.
+  Downloaded both from their public URLs. The checksum file passed and the
+  DMG matched the signed local image byte for byte.
+- Deployed site `18fce7d` and docs `b71aec4` with the 1.4.0 feed still live.
+  Checked home, download and changelog pages in 11 locales, the upgrade
+  guide, feature docs, both changelogs and the 13-page Pagefind index.
+  The mirror, header, hero and download-page links served the same DMG.
+- Site `470d4c4` then promoted the [stable feed](https://www.brewwery.com/appcast.xml).
+  Its SHA-256 matched the staged XML:
+  `2395d47d46050fe87fd917bfd46e3f67fe68a37b4ec16629a6296e3e82cca7a9`.
+  Re-downloaded the GitHub enclosure after one timeout. Both the retry
+  and an independent download from the server matched the final DMG hash.
+  Verified the public enclosure URL, build 150, macOS 14.0 minimum, byte
+  count and EdDSA signature against that download.
+- Sparkle CLI `--probe` on a temporary copy of 1.4.0, using isolated
+  defaults and no feed override, changed from `No new update available!`
+  to `Update available!`. The test copy remained at build 140.
+
 ## Test boundaries
 
-This tested the local Sparkle installer and relaunch, not the in-app menu
-or public delivery. Real Intel hardware, macOS 14, live
+The install and relaunch used a local feed. The public feed test verified
+discovery and delivery, not a second install via the in-app menu.
+Real Intel hardware, macOS 14, live
 Homebrew changes, system notification delivery, VoiceOver and Reduce Motion
 were not tested here.
