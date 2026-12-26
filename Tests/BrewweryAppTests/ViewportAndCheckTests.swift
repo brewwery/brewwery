@@ -20,7 +20,7 @@ final class ViewportAndCheckTests: XCTestCase {
                 size: size, settle: .milliseconds(150)
             )
             let root = try XCTUnwrap(window.contentView)
-            let scrolls = scrollViews(in: root)
+            let scrolls = host.scrollViews(in: root)
             let drawer = try XCTUnwrap(scrolls.first { abs($0.bounds.width - Metrics.drawerWidth) < 2 },
                                        "Scroll view sizes: \(scrolls.map(\.bounds))")
             let page = try XCTUnwrap(scrolls.first { $0.bounds.width > Metrics.drawerWidth + 20 })
@@ -35,11 +35,6 @@ final class ViewportAndCheckTests: XCTestCase {
             XCTAssertEqual(page.contentView.bounds.origin, pageOffset)
             XCTAssertTrue(try host.snapshot(window, named: "drawer-bottom-\(Int(listHeight))").hasVisibleContent)
         }
-    }
-
-    private func scrollViews(in view: NSView) -> [NSScrollView] {
-        let current = (view as? NSScrollView).map { [$0] } ?? []
-        return current + view.subviews.flatMap { scrollViews(in: $0) }
     }
 
     func testManualCheckSpansBothCommandsKeepsRowsAndIgnoresRepeatedClicks() async throws {
@@ -68,15 +63,24 @@ final class ViewportAndCheckTests: XCTestCase {
         await app.system.load()
         await app.updates.refresh()
         app.state.select(.updates)
+        let status = StatusMenu(app: app, showWindow: {})
+        status.menu.delegate?.menuNeedsUpdate?(status.menu)
+        status.menu.delegate?.menuWillOpen?(status.menu)
+        defer { status.menu.delegate?.menuDidClose?(status.menu) }
+        let check = try XCTUnwrap(status.menu.item(withTitle: "Check for updates"))
         let task = Task { await app.refreshHomebrewMetadata() }
         try await waitForFile("checks", in: directory)
         XCTAssertEqual(app.homebrewCheckPhase, .updatingMetadata)
         await app.refreshHomebrewMetadata()
         let window = try await host.host(RootView(), settle: .milliseconds(150))
+        XCTAssertNotNil(status.menu.item(withTitle: "Updating Homebrew metadata..."))
+        XCTAssertFalse(check.isEnabled)
         XCTAssertTrue(try host.snapshot(window, named: "manual-check-metadata").hasVisibleContent)
         try Data().write(to: directory.appendingPathComponent("allow-update"))
         try await waitForFile("reading", in: directory)
         XCTAssertEqual(app.homebrewCheckPhase, .readingPackages)
+        XCTAssertNotNil(status.menu.item(withTitle: "Checking installed packages..."))
+        XCTAssertFalse(check.isEnabled)
         XCTAssertTrue(app.updates.isLoading)
         XCTAssertEqual(app.updates.updates.map(\.name), ["jq"])
         XCTAssertTrue(try host.snapshot(window, named: "manual-check-packages").hasVisibleContent)
@@ -87,6 +91,24 @@ final class ViewportAndCheckTests: XCTestCase {
         XCTAssertTrue(app.updates.updates.isEmpty)
         XCTAssertEqual(app.history.entries.map(\.command), ["brew update"])
         XCTAssertEqual(try String(contentsOf: directory.appendingPathComponent("checks"), encoding: .utf8), "update\n")
+    }
+
+    func testManualCheckReloadsHomebrewVersionAfterSelfUpdate() async throws {
+        let host = try await AppTestHarness(overrides: #"""
+        case "$1" in
+          --version) if [ -f "$0.new" ]; then echo "Homebrew 6.1.0"; exit 0; fi ;;
+          config) if [ -f "$0.new" ]; then echo "HOMEBREW_VERSION: 6.1.0"; exit 0; fi ;;
+          update) /usr/bin/touch "$0.new"; exit 0 ;;
+        esac
+        """#)
+        addTeardownBlock { await host.tearDown() }
+        try host.fake.setOutdated()
+        let app = host.environment
+        await app.prepare()
+        XCTAssertEqual(app.system.info?.version, "4.5.0-test")
+        await app.refreshHomebrewMetadata()
+        XCTAssertEqual(app.system.info?.version, "6.1.0")
+        XCTAssertEqual(app.history.entries.map(\.command), ["brew update"])
     }
 
     func testMetadataErrorAllowsAnotherCheck() async throws {

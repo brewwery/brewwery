@@ -30,6 +30,10 @@ final class AppEnvironment {
         }
     }
     var homebrewCheckPhase: HomebrewCheckPhase?
+    var canCheckHomebrewUpdates: Bool {
+        !isPreparing && !system.isHomebrewMissing && recovery == .none && !operations.isRunning &&
+            homebrewCheckPhase == nil && !updates.isLoading && !updates.isCheckingRemaining
+    }
     private(set) var isPreparing = false
     var canChangePath: Bool {
         guard !isPreparing, !operations.isRunning, !isReviewing, homebrewCheckPhase == nil else { return false }
@@ -93,8 +97,14 @@ final class AppEnvironment {
         defer { isPreparing = false }
         await checkInterruption()
         let stored = settings.customHomebrewPath
-        let validation = await client.detector.applyStoredCustomPath(stored.isEmpty ? nil : stored)
-        if let validation, !validation.valid { notifyInstallationMismatch() }
+        await client.detector.withStartupReads(stored) { validation in
+            await self.loadStartupData(validation)
+        }
+    }
+
+    private func loadStartupData(_ validation: BrewPathValidationResult?) async {
+        if validation?.valid == false { notifyInstallationMismatch() }
+        let source = await client.detector.selectInstallation()
         await system.load()
         guard !system.isHomebrewMissing else {
             library.invalidate()
@@ -110,7 +120,8 @@ final class AppEnvironment {
         // the Dock could claim four updates while the window showed nothing at all.
         await withTaskGroup { group in
             group.addTask { _ = await self.library.loadAll() }
-            group.addTask { await self.refreshOutdatedInBackground() }
+            group.addTask { await self.refreshOutdatedInBackground(source: source) }
+            group.addTask { await self.services.refresh() }
         }
     }
 
@@ -120,10 +131,10 @@ final class AppEnvironment {
     }
 
     /// Only launch and the timer announce updates, never a user refresh or upgrade preflight.
-    func refreshOutdatedInBackground() async {
+    func refreshOutdatedInBackground(source: Result<HomebrewInstallation, BrewweryError>? = nil) async {
         guard !Task.isCancelled, !system.isHomebrewMissing, !operations.isRunning,
               homebrewCheckPhase == nil, !updates.isCheckingRemaining,
-              await updates.refresh(silently: true), canNotifyPackageUpdates else { return }
+              await updates.refresh(silently: true, source: source), canNotifyPackageUpdates else { return }
         await packageNotifications.notifyIfNeeded(in: self)
     }
 
@@ -154,11 +165,13 @@ final class AppEnvironment {
             self.library.invalidate()
             self.services.invalidate()
             self.taps.invalidate()
+            let source = await self.client.detector.selectInstallation(reset: true)
             await self.system.load()
             guard !self.system.isHomebrewMissing else { return }
             async let inventory = self.library.loadAll()
-            await self.updates.refresh()
-            _ = await inventory
+            async let services: Void = self.services.refresh()
+            await self.updates.refresh(source: source)
+            _ = await (inventory, services)
         }
         return result
     }
@@ -182,7 +195,7 @@ final class AppEnvironment {
         details: ((_ stdout: String) -> String?)? = nil,
         historyID id: UUID = UUID(),
         selectionID: UUID? = nil,
-        preflight: (@MainActor () async -> Bool)? = nil
+        preflight: (@MainActor () async throws(BrewweryError) -> Void)? = nil
     ) async -> Bool {
         let displayCommand = command.displayCommand()
 
@@ -366,10 +379,13 @@ final class AppEnvironment {
     /// Refreshes the caches that a package mutation invalidates.
     @discardableResult
     func invalidateAfterPackageChange() async -> (formulae: [Formula]?, casks: [Cask]?) {
+        cleanup.invalidate()
         // Reconcile partial changes even when the mutation's calling task was cancelled.
-        await Task {
+        return await Task {
+            async let serviceRead: Void = services.refresh()
             let inventory = await library.loadAll()
             await updates.refresh()
+            await serviceRead
             return inventory
         }.value
     }

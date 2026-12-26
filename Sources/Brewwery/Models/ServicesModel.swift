@@ -6,6 +6,7 @@ import SwiftUI
 @Observable
 final class ServicesModel {
     private(set) var services: [BrewService] = []
+    private(set) var lastChecked: Date?
     private(set) var isLoading = true
     private(set) var error: BrewweryError?
 
@@ -15,6 +16,7 @@ final class ServicesModel {
     func invalidate() {
         generation += 1
         services = []
+        lastChecked = nil
         isLoading = false
         error = nil
     }
@@ -41,7 +43,9 @@ final class ServicesModel {
 
         do {
             let fresh = try await client.services()
-            if generation == request { services = fresh }
+            guard generation == request else { return }
+            services = fresh
+            lastChecked = Date()
         } catch {
             if generation == request { self.error = error }
         }

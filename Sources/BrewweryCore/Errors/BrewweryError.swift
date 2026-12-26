@@ -49,6 +49,7 @@ public extension BrewweryError {
             .invalidPackageName: String(localized: "This package name contains unsupported characters."),
             .invalidServiceName: String(localized: "This service name contains unsupported characters."),
             .cleanupPreviewFailed: String(localized: "Brewwery could not preview cleanup results."),
+            .cleanupPreviewChanged: String(localized: "The cleanup list changed. Nothing was removed. Review a new preview before continuing."),
             .cleanupRunFailed: String(localized: "Homebrew cleanup did not complete."),
             .doctorFailed: String(localized: "brew doctor did not complete."),
             .brewfileExportFailed: String(localized: "Brewwery could not export the Brewfile."),

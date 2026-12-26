@@ -13,10 +13,10 @@ See the [release checklist](RELEASE-CHECKLIST.md) for distribution gates.
 | A History export could replace internal JSON with a different format. | Reject destinations in the state directory, including file and parent symlinks. A fresh store read back the original receipt. Export to a separate directory and retry after an error passed. |
 | Long localized actions exceeded the minimum window width. A focused table could have no visible indicator before the first arrow key. | Wrap controls, retain title and search, and draw a focus border. A sizing regression test measures the compact and wide headers. Keyboard and VoiceOver still need hands-on verification. |
 
-**Performance follow-up:** the custom executable fixture logged 23 calls to
-`brew --version` per launch in both 130 and 140. Profile custom-path startup on a real Mac
-before optimizing. Preserve the executable, resolved path and prefix checks for mutations.
-This count is for the scripted fixture, not a measurement of a standard installation.
+**Performance follow-up (corrected during 1.5):** the custom executable fixture logged
+21 exact `brew --version` calls per launch in both 130 and 140. The original substring
+count of 23 included two `brew list ... --versions --json` queries. See
+[startup QA](QA-startup.md) for measurements on a real installation and safety checks.
 
 ## Automated checks
 

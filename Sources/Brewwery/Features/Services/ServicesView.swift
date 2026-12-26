@@ -12,7 +12,18 @@ struct ServicesView: View {
     private var model: ServicesModel { brewwery.services }
     private var isBusy: Bool { model.isLoading || brewwery.operations.isRunning }
 
+    private enum Anchor { case services }
+
     var body: some View {
+        ScrollViewReader { proxy in
+            // The progress panel can push the entire table below the page viewport.
+            page.onChange(of: brewwery.state.pendingService, initial: true) { _, name in
+                if name != nil { proxy.scrollTo(Anchor.services, anchor: .top) }
+            }
+        }
+    }
+
+    private var page: some View {
         PageScrollView {
             PageHeader(
                 title: "Services",
@@ -27,7 +38,13 @@ struct ServicesView: View {
             summary
             content
         }
-        .task { if model.services.isEmpty { await model.refresh() } }
+        .task {
+            // A successful empty list is still a snapshot. Startup owns the first load.
+            if model.lastChecked == nil, model.error == nil, !model.isLoading,
+               !brewwery.isPreparing, !brewwery.system.isHomebrewMissing {
+                await model.refresh()
+            }
+        }
         .confirmation($confirmation, isWorking: brewwery.operations.isRunning) { _ in
             Task {
                 guard let pending else { return }
@@ -66,13 +83,14 @@ struct ServicesView: View {
             if model.services.isEmpty {
                 StatePanel(title: "No Homebrew services found")
             } else {
-                table
+                table.id(Anchor.services)
             }
         }
     }
 
     private var table: some View {
-        BrewweryTable(
+        @Bindable var state = brewwery.state
+        return BrewweryTable(
             accessibilityLabel: "Homebrew services",
             items: model.services,
             columns: [
@@ -116,6 +134,7 @@ struct ServicesView: View {
             ],
             rowHeight: 64,
             maxHeight: 560,
+            requestedSelection: $state.pendingService,
             onActivate: { _ in }
         )
     }

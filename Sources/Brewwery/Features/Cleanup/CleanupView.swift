@@ -20,7 +20,7 @@ struct CleanupView: View {
                 ActionButton(title: "Preview cleanup", systemImage: "arrow.clockwise") {
                     Task { await model.loadPreview() }
                 }
-                .disabled(model.isPreviewing || isRunning)
+                .disabled(model.isPreviewing || model.isScanning || isRunning)
 
                 ActionButton(title: "Run cleanup", systemImage: "trash", variant: .primary) {
                     pendingPreview = model.previewID
@@ -35,22 +35,12 @@ struct CleanupView: View {
                 .disabled(!model.canRunCleanup || model.isPreviewing || isRunning)
             }
 
-            policyNote
             content
+            DiskUsageView()
         }
         .confirmation($confirmation, isWorking: isRunning) { _ in
             guard let pendingPreview else { return }
             Task { await brewwery.runCleanup(previewID: pendingPreview) }
-        }
-    }
-
-    private var policyNote: some View {
-        BrewweryCard {
-            Text("Brewwery always runs \(Text(verbatim: "brew cleanup -n").font(BrewweryFont.mono).foregroundColor(BrewweryColor.foreground)) first. The actual cleanup command is only available after a preview and requires confirmation.")
-            .font(BrewweryFont.body)
-            .foregroundStyle(BrewweryColor.mutedForeground)
-            .lineSpacing(4)
-            .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -63,8 +53,8 @@ struct CleanupView: View {
                 HomebrewNotFoundPanel()
             } else {
                 StatePanel(
-                    title: error.code == .cleanupRunFailed ? "Cleanup failed" : "Failed to preview cleanup",
-                    kind: .error
+                    title: model.errorTitle,
+                    kind: error.code == .operationCancelled || error.code == .cleanupPreviewChanged ? .empty : .error
                 ) {
                     ErrorDescriptionView(error: error)
                 } action: {
@@ -96,8 +86,6 @@ struct CleanupView: View {
                 } else {
                     previewCard(preview)
                 }
-            } else {
-                StatePanel(title: "No cleanup preview yet")
             }
         }
     }
@@ -110,7 +98,7 @@ struct CleanupView: View {
                         .font(BrewweryFont.panelTitle)
                         .foregroundStyle(BrewweryColor.foreground)
                     Spacer()
-                    Text("\(preview.items.count) items" + (preview.totalSize.map { " · \($0)" } ?? ""))
+                    Text(String(localized: "Items: \(preview.items.count)") + (preview.totalSize.map { " · \($0)" } ?? ""))
                         .font(BrewweryFont.body)
                         .foregroundStyle(BrewweryColor.mutedForeground)
                 }

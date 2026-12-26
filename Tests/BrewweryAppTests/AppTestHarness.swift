@@ -105,6 +105,11 @@ struct AppTestHarness {
         return window
     }
 
+    func scrollViews(in view: NSView) -> [NSScrollView] {
+        let current = (view as? NSScrollView).map { [$0] } ?? []
+        return current + view.subviews.flatMap { scrollViews(in: $0) }
+    }
+
     /// Renders the window's content to PNG. With `BREWWERY_SNAPSHOT_DIR` set the image is also
     /// written there, so a person can review every screen after a UI change.
     @discardableResult

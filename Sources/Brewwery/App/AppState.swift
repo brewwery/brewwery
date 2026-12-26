@@ -109,6 +109,11 @@ final class AppState {
     /// do: ⌘K also switches page, so the field that receives focus is a freshly built one
     /// that never saw the change.
     var pendingSearchFocus = false
+    /// The status menu can request the Updates dialog even before the window exists.
+    var pendingUpdateCheck = false
+    /// One-shot navigation from the status menu. Never carry an operation to replay.
+    var pendingService: String?
+    var pendingHistoryGroup: UUID?
     /// The report the "Report a problem" window is showing, if it is open.
     var problemReport: ProblemReportDraft?
 
@@ -119,6 +124,9 @@ final class AppState {
     static let toastDuration = Duration.milliseconds(4_200)
 
     func select(_ page: Page) {
+        if page != .updates { pendingUpdateCheck = false }
+        pendingService = nil
+        pendingHistoryGroup = nil
         self.page = page
     }
 
@@ -127,7 +135,7 @@ final class AppState {
     }
 
     func beginSearch() {
-        page = .search
+        select(.search)
         pendingSearchFocus = true
     }
 

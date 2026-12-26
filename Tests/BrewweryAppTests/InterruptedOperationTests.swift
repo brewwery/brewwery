@@ -10,6 +10,60 @@ import XCTest
 final class InterruptedOperationTests: XCTestCase {
     private static let fixtureKey = "BREWWERY_TEST_INTERRUPTION_FIXTURE"
 
+    func testStreamCancellationWaitsForHelperWithClosedPipes() async throws {
+        try await exerciseCancellation(buffered: false)
+    }
+
+    func testBufferedCancellationWaitsForHelperWithClosedPipes() async throws {
+        try await exerciseCancellation(buffered: true)
+    }
+
+    private func exerciseCancellation(buffered: Bool) async throws {
+        let host = try await AppTestHarness(overrides: #"""
+        dir=$(/usr/bin/dirname "$0")
+        case "$1" in
+          update|upgrade)
+            trap '' TERM
+            echo "$$" > "$dir/primary"
+            /bin/sh -c 'trap "" TERM; echo "$$" > "$1"; exec /bin/sleep 10' \
+              -- "$dir/grandchild.pid" </dev/null >/dev/null 2>&1 &
+            exec /bin/sleep 0.6 ;;
+          services) [ "$2" != restart ] || echo restart >> "$dir/commands" ;;
+        esac
+        """#)
+        addTeardownBlock { await host.tearDown() }
+        try host.fake.setOutdated()
+        let app = host.environment
+        let task = Task {
+            if buffered { await app.refreshHomebrewMetadata() }
+            else { await app.upgradePackage(.init(name: "jq", kind: .formula)) }
+        }
+        let reported = await host.fake.waitForGrandchildPID()
+        let helper = try XCTUnwrap(reported)
+        let file = host.fake.directory.appendingPathComponent("primary")
+        let primary = try XCTUnwrap(pid_t(try String(contentsOf: file, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)))
+        XCTAssertEqual(getpgid(helper), getpgid(primary))
+        if buffered { task.cancel() } else { await app.operations.cancel() }
+        let exited = await FakeBrew.waitUntilGone(primary, timeout: 3)
+        XCTAssertTrue(exited)
+        try await Task.sleep(for: .milliseconds(150))
+        let journal = MutationJournal(directory: host.fake.directory)
+        XCTAssertEqual(kill(helper, 0), 0)
+        XCTAssertTrue(app.operations.isRunning)
+        XCTAssertEqual(journal.inspect(), .busy)
+        await app.performServiceAction(.restart, on: "redis")
+        let commands = host.fake.directory.appendingPathComponent("commands")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: commands.path))
+        await task.value
+        XCTAssertNotEqual(kill(helper, 0), 0, "Do not release the mutation slot before the group exits")
+        XCTAssertEqual(app.history.entries.first?.status, .cancelled)
+        XCTAssertEqual(app.history.entries.first?.error?.code, .operationCancelled)
+        XCTAssertFalse(app.operations.isRunning)
+        XCTAssertEqual(journal.inspect(), .none)
+        await app.performServiceAction(.restart, on: "redis")
+        XCTAssertEqual(try String(contentsOf: commands, encoding: .utf8), "restart\n")
+    }
+
     func testReopenWhileInstallStillRuns() async throws {
         try await exercise(command: "install", releaseBeforeReopen: false)
     }
@@ -47,7 +101,7 @@ final class InterruptedOperationTests: XCTestCase {
             XCTAssertEqual(command, "cleanup")
             await app.cleanup.loadPreview()
             XCTAssertTrue(app.cleanup.canRunCleanup)
-            await app.runCleanup()
+            await app.runCleanup(previewID: app.cleanup.previewID)
         }
         XCTFail("The parent should kill this process before the fixture is released")
     }
@@ -134,7 +188,8 @@ final class InterruptedOperationTests: XCTestCase {
         XCTAssertEqual(nextLaunch.history.entries.map(\.status), [.interrupted])
         XCTAssertEqual(nextLaunch.history.entries.first?.id, entry.id)
         if command == "cleanup" {
-            XCTAssertEqual(try String(contentsOf: root.appendingPathComponent("previews"), encoding: .utf8), "preview\npreview\n")
+            // Initial preview, preflight before removal, and read-only recovery after restart.
+            XCTAssertEqual(try String(contentsOf: root.appendingPathComponent("previews"), encoding: .utf8), "preview\npreview\npreview\n")
             XCTAssertTrue(reopened.cleanup.canRunCleanup)
         }
         XCTAssertEqual(try String(contentsOf: root.appendingPathComponent("invocations"), encoding: .utf8), "\(command)\n")

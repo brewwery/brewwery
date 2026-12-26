@@ -3,7 +3,7 @@ import SwiftUI
 
 /// A pending confirmation. Every mutating Homebrew operation goes through one of these.
 struct ConfirmationRequest: Identifiable, Equatable {
-    let id = UUID()
+    let id: UUID
     let title: LocalizedStringResource
     /// Leading prose shown before the command.
     let message: LocalizedStringResource
@@ -17,6 +17,7 @@ struct ConfirmationRequest: Identifiable, Equatable {
     static func == (lhs: ConfirmationRequest, rhs: ConfirmationRequest) -> Bool { lhs.id == rhs.id }
 
     init(
+        id: UUID = UUID(),
         title: LocalizedStringResource,
         message: LocalizedStringResource,
         command: String? = nil,
@@ -24,6 +25,7 @@ struct ConfirmationRequest: Identifiable, Equatable {
         note: LocalizedStringResource? = nil,
         confirmLabel: LocalizedStringResource
     ) {
+        self.id = id
         self.title = title
         self.message = message
         self.command = command

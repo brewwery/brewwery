@@ -39,6 +39,8 @@ public struct HistoryEntry: Identifiable, Hashable, Codable, Sendable {
     public var details: String?
     /// The exit status belongs to the command. These observations belong to the packages.
     public var selectedUpgradeResults: [SelectedUpgradeResult]?
+    /// One observation per selection, kept on the last command. Older entries have none.
+    public var upgradeImpact: UpgradeImpact?
     /// One selection may produce separate formula and cask commands. Never infer a batch by time.
     public var upgradeGroupID: UUID?
     /// Absent for pre-1.4 receipts, which did not record the originating Homebrew.

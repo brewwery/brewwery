@@ -133,6 +133,103 @@ final class HomebrewDetectorTests: XCTestCase {
         XCTAssertEqual(detection.checkedPaths, HomebrewDetector.standardPaths + ["PATH"])
     }
 
+    func testLaunchRejectsReplacementAndLossOfExecutePermission() async throws {
+        let detector = fake.makeDetector()
+        let url = fake.executable
+        let contents = try Data(contentsOf: url)
+        await detector.withStartupReads(url.path) { validation in
+            XCTAssertEqual(validation?.valid, true)
+            do {
+                try contents.write(to: url, options: .atomic)
+                try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
+            } catch { return XCTFail("Fixture replacement failed: \(error)") }
+            let replaced = await detector.detect()
+            XCTAssertEqual(replaced.error?.code, .homebrewChanged)
+        }
+        await detector.withStartupReads(url.path) { validation in
+            XCTAssertEqual(validation?.valid, true)
+            do {
+                try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: url.path)
+            } catch { return XCTFail("Fixture chmod failed: \(error)") }
+            let unavailable = await detector.detect()
+            XCTAssertEqual(unavailable.error?.code, .homebrewChanged)
+        }
+    }
+
+    func testLaunchRejectsRetargetedLinkWithoutRunningReplacement() async throws {
+        let link = fake.directory.appendingPathComponent("link")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: fake.executable)
+        let other = try FakeBrew(overrides: #"echo "$*" >> "$0.calls""#)
+        defer { other.cleanUp() }
+        let detector = fake.makeDetector()
+        await detector.withStartupReads(link.path) { validation in
+            XCTAssertEqual(validation?.valid, true)
+            do {
+                try FileManager.default.removeItem(at: link)
+                try FileManager.default.createSymbolicLink(at: link, withDestinationURL: other.executable)
+            } catch { return XCTFail("Fixture relink failed: \(error)") }
+            do { _ = try await detector.installation(); XCTFail("Must reject a changed link") }
+            catch { XCTAssertEqual(BrewweryError.unknown(error).code, .homebrewChanged) }
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: link.appendingPathExtension("calls").path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: other.executable.appendingPathExtension("calls").path))
+    }
+
+    func testSwitchDuringPrefixProbeDoesNotRedirectCommand() async throws {
+        let other = try FakeBrew(overrides: #"echo "$*" >> "$0.calls""#)
+        defer { other.cleanUp() }
+        let original = try FakeBrew(overrides: """
+        if [ "$1" = --prefix ]; then
+          /bin/ln -sf "\(other.executable.path)" "$0" || exit 1
+          echo /same/prefix
+          exit 0
+        fi
+        """)
+        defer { original.cleanUp() }
+        let link = original.directory.appendingPathComponent("link")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: original.executable)
+        let detector = original.makeDetector()
+        let validation = await detector.setCustomPath(link.path)
+        XCTAssertTrue(validation.valid)
+        let runner = HomebrewRunner(detector: detector)
+        do { _ = try await runner.run(.update); XCTFail("Must stop after the link changed") }
+        catch { XCTAssertEqual(error.code, .homebrewChanged) }
+        XCTAssertEqual(link.resolvingSymlinksInPath(), other.executable.resolvingSymlinksInPath())
+        XCTAssertFalse(FileManager.default.fileExists(atPath: link.appendingPathExtension("calls").path))
+    }
+
+    func testLaunchProbeNeverAuthorizesMutationsOrOtherTasks() async throws {
+        let brew = try FakeBrew(overrides: #"""
+        echo "$*" >> "$0.calls"
+        if [ "$1" = --version ] && [ -f "$0.offline" ]; then exit 1; fi
+        if [ "$1" = upgrade ]; then exit 0; fi
+        """#)
+        defer { brew.cleanUp() }
+        let detector = brew.makeDetector()
+        let runner = HomebrewRunner(detector: detector)
+        let offline = brew.executable.appendingPathExtension("offline")
+        await detector.withStartupReads(brew.executable.path) { validation in
+            XCTAssertEqual(validation?.valid, true)
+            do { try Data().write(to: offline) }
+            catch { return XCTFail("Fixture setup failed: \(error)") }
+            let outside = await Task.detached { await detector.detect() }.value
+            XCTAssertEqual(outside.error?.code, .homebrewChanged)
+            do { _ = try await runner.run(.update); XCTFail("Unexpected metadata update") }
+            catch { XCTAssertEqual(BrewweryError.unknown(error).code, .homebrewChanged) }
+            do {
+                _ = try await runner.stream(.upgradeAll, kind: .upgrade, id: UUID())
+                XCTFail("Unexpected upgrade")
+            } catch { XCTAssertEqual(BrewweryError.unknown(error).code, .homebrewChanged) }
+        }
+        let after = await detector.detect()
+        XCTAssertEqual(after.error?.code, .homebrewChanged)
+        let calls = try String(contentsOf: brew.executable.appendingPathExtension("calls"), encoding: .utf8)
+        XCTAssertEqual(calls.split(separator: "\n"), Array(repeating: "--version", count: 5))
+        try FileManager.default.removeItem(at: offline)
+        let restored = await detector.detect()
+        XCTAssertTrue(restored.found)
+    }
+
     // MARK: - Layouts and absence, reproduced on any machine
 
     /// A Mac with no Homebrew anywhere: no fixed location exists and `PATH` has no `brew`.

@@ -3,6 +3,14 @@ import Foundation
 /// Ports `cleanup.rs` parsing.
 public enum CleanupParser {
 
+    /// The trailer may arrive on stderr. Diagnostics are never actionable preview items.
+    static func estimate(_ output: ProcessOutput) -> String? {
+        if output.stdout.isEmpty && output.stderr.isEmpty {
+            return Int64(0).formatted(.byteCount(style: .file, spellsOutZero: false))
+        }
+        return findTotal(output.stdout) ?? findTotal(output.stderr)
+    }
+
     /// `parse_cleanup_preview` — one item per `Would remove:` line.
     public static func parsePreview(_ rawOutput: String) -> CleanupPreview {
         let items = rawOutput

@@ -77,9 +77,17 @@ final class OutdatedCountTests: XCTestCase {
         XCTAssertNil(AppDelegate.badgeLabel(count: 4, enabled: false), "the preference switches the badge off")
     }
 
-    func testMenuBarCarriesTheSameNumber() {
-        XCTAssertEqual(AppDelegate.updatesMenuTitle(count: 0), "Check for updates")
-        XCTAssertEqual(AppDelegate.updatesMenuTitle(count: 4), "Check for updates (4)")
+    func testMenuBarCarriesTheSameNumber() async throws {
+        let status = StatusMenu(app: app, showWindow: {})
+        try harness.fake.setOutdated(formulae: ["jq", "redis"], casks: ["iterm2"])
+        await app.prepare()
+        status.menu.delegate?.menuNeedsUpdate?(status.menu)
+        let updates = try XCTUnwrap(status.menu.items.first { $0.hasSubmenu })
+        XCTAssertEqual(updates.title, String(localized: "\(app.updates.count) updates available"))
+        try harness.fake.setOutdated()
+        await app.updates.refresh()
+        status.menu.delegate?.menuNeedsUpdate?(status.menu)
+        XCTAssertEqual(updates.title, String(localized: "No active updates"))
     }
 
     func testTheDockPreferenceIsOnByDefaultAndPersists() throws {

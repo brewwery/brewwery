@@ -41,6 +41,12 @@ reached `brew` but not its children, so cancelling a download could leave work r
 is a deliberate behavioural improvement over 0.9.7 and is covered by
 `HomebrewRunnerTests.testCancellationTerminatesTheChildAndItsGrandchildren`.
 
+The child starts with an unblocked, default `SIGTERM`. On cancellation the runner
+allows five seconds for a graceful stop, then kills any remaining group members.
+Both buffered and streamed commands retain the mutation lock until the interrupted
+group is gone, even if the leader exited and all pipes closed earlier. A normal
+successful service start does not wait for the service to exit.
+
 ---
 
 ## 4. Path-traversal segments are rejected in formula names
@@ -62,8 +68,21 @@ files under `~/Library/Application Support/Brewwery/`.
 
 **Why.** 0.9.7 split the same settings across renderer `localStorage` and a main-process
 `settings.json` that held only `homebrewPath`, and the Settings page had to copy one into the
-other on mount. One owner removes that sync step. Semantics are unchanged: the custom
-Homebrew path is validated before it is stored and dropped at launch if it stops validating.
+other on mount. One owner removes that sync step. A custom Homebrew path is validated
+before saving. If it stops working, Brewwery keeps the path and refuses to fall back to
+another installation until the user explicitly changes or resets it.
+
+Dashboard startup shares the saved executable's version probe only within the initial
+read tasks. Each use rechecks the executable's identity. Mutations still require fresh
+validation, and installation checks always read the prefix. The app retains the
+selected invocation path, resolved executable path and prefix independently of
+the Updates snapshot. A failed update read cannot rebind a pending action to a
+different installation. See [startup QA](QA-startup.md).
+
+A Cleanup confirmation is single use. Within the operation slot, Brewwery repeats
+`brew cleanup -n` against the same installation and checks the preview before
+starting `brew cleanup`. Failure or a difference requires a new review. This limits
+drift but cannot prevent changes by external processes between the two commands.
 
 ---
 

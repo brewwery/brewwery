@@ -39,12 +39,13 @@ public final class HistoryStore {
     /// Enrich the durable command receipts without reinserting cleared or evicted history.
     public func recordUpgradeResults(_ results: [SelectedUpgradeResult], selectionID: UUID,
                                      commands: [PackageKind: UUID], last: UUID,
-                                     remaining: RemainingUpgrade?) {
+                                     remaining: RemainingUpgrade?, impact: UpgradeImpact?) {
         let groups = Dictionary(grouping: results) { commands[$0.package.kind] ?? last }
         for (id, rows) in groups {
             guard let index = entries.firstIndex(where: { $0.id == id && $0.kind == .upgrade }) else { continue }
             entries[index].selectedUpgradeResults = rows
             entries[index].upgradeGroupID = selectionID
+            entries[index].upgradeImpact = id == last ? impact : nil
             entries[index].remainingUpgrade = remaining.flatMap {
                 RemainingUpgrade(installation: $0.installation, selection: $0.items, results: rows)
             }

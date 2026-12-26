@@ -22,6 +22,9 @@ public enum HomebrewCommand: Hashable, Sendable {
     case outdated
     case listTaps
     case listServices
+    case cellar
+    case caskroom
+    case cache
     case cleanupPreview
     /// `brew list --pinned` — formulae held at their current version.
     case listPinned
@@ -87,6 +90,12 @@ public enum HomebrewCommand: Hashable, Sendable {
             return ["tap"]
         case .listServices:
             return ["services", "list", "--json"]
+        case .cellar:
+            return ["--cellar"]
+        case .caskroom:
+            return ["--caskroom"]
+        case .cache:
+            return ["--cache"]
         case .cleanupPreview:
             return ["cleanup", "-n"]
         case .listPinned:

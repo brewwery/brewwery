@@ -79,7 +79,6 @@ public actor HomebrewRunner {
             guard !Task.isCancelled else { return }
             await self?.terminate(id, reason: .timeout)
         }
-        defer { timeout.cancel() }
         let limit = maximumBufferedBytes
         let captured = await withTaskCancellationHandler {
             async let stdout = PipeReader.captureAsync(child.standardOutput, limit: limit) {
@@ -93,13 +92,19 @@ public actor HomebrewRunner {
         } onCancel: {
             Task { await self.terminate(id, reason: .cancelled) }
         }
-        if captured.0.exceededLimit || captured.1.exceededLimit {
+        timeout.cancel()
+        let exceededLimit = captured.0.exceededLimit || captured.1.exceededLimit
+        // The callbacks above may still be queued on the actor when the pipes close.
+        if exceededLimit { terminate(id, reason: .outputLimit) }
+        if Task.isCancelled { terminate(id, reason: .cancelled) }
+        if let termination = terminations[id] { await termination.done.value }
+        if exceededLimit {
             throw BrewweryError(code: .brewCommandFailed, message: "Homebrew output exceeded the safety limit. Narrow the query and try again.")
         }
-        if terminationReasons[id] == .timeout {
+        if terminations[id]?.reason == .timeout {
             throw BrewweryError(code: .operationTimeout, message: "The Homebrew command exceeded its safety timeout.")
         }
-        if terminationReasons[id] == .cancelled || Task.isCancelled { throw Self.cancelledError }
+        if terminations[id]?.reason == .cancelled || Task.isCancelled { throw Self.cancelledError }
         return ProcessOutput(stdout: captured.0.text, stderr: captured.1.text, statusCode: captured.2, success: captured.2 == 0)
     }
 
@@ -150,7 +155,7 @@ public actor HomebrewRunner {
         return AsyncStream(bufferingPolicy: .bufferingNewest(128)) { continuation in
             continuation.yield(.started(at: Date()))
 
-            let pump = Task.detached { [weak self] in
+            let pump = Task.detached {
                 async let outputDone: Void = Self.pump(
                     child.standardOutput,
                     stream: .stdout,
@@ -167,8 +172,7 @@ public actor HomebrewRunner {
 
                 let status = await child.waitForExit()
                 let captured = collector.snapshot()
-                let reason = await self?.terminationReason(for: id) ?? nil
-                await self?.forget(id)
+                let reason = await self.finishStream(id)
 
                 continuation.yield(
                     Self.terminalEvent(
@@ -220,30 +224,35 @@ public actor HomebrewRunner {
         case outputLimit
     }
 
-    private var terminationReasons: [UUID: TerminationReason] = [:]
+    private var terminations: [UUID: (reason: TerminationReason, done: Task<Void, Never>)] = [:]
 
-    private func terminationReason(for id: UUID) -> TerminationReason? {
-        terminationReasons[id]
+    private func finishStream(_ id: UUID) async -> TerminationReason? {
+        defer { forget(id) }
+        if Task.isCancelled { terminate(id, reason: .cancelled) }
+        guard let termination = terminations[id] else { return nil }
+        await termination.done.value
+        return termination.reason
     }
 
     @discardableResult
     private func terminate(_ id: UUID, reason: TerminationReason) -> Bool {
-        guard let child = activeChildren[id], terminationReasons[id] == nil else {
-            return false
-        }
-        terminationReasons[id] = reason
-        guard child.signalGroup(SIGTERM) else {
-            terminationReasons[id] = nil
-            return false
-        }
+        guard let child = activeChildren[id], terminations[id] == nil,
+              child.signalGroup(SIGTERM) else { return false }
         Log.process.notice("Operation \(id.uuidString, privacy: .public) terminating: \(String(describing: reason), privacy: .public)")
 
-        // Escalate if the process group ignores SIGTERM.
-        Task.detached { [weak self] in
-            try? await Task.sleep(for: Self.forceKillDelay)
-            guard await self?.isRunning(id) == true else { return }
-            child.signalGroup(SIGKILL)
+        // Run independently of pipe drainage and caller cancellation. Only interrupted
+        // commands wait for their group: a successful service start may leave a daemon.
+        let deadline = ContinuousClock.now + Self.forceKillDelay
+        let done = Task.detached {
+            while child.groupIsAlive, ContinuousClock.now < deadline {
+                try? await Task.sleep(for: .milliseconds(25))
+            }
+            if child.groupIsAlive || !child.hasTerminated {
+                child.signalGroup(SIGKILL)
+                while child.groupIsAlive { try? await Task.sleep(for: .milliseconds(25)) }
+            }
         }
+        terminations[id] = (reason, done)
         return true
     }
 
@@ -255,8 +264,7 @@ public actor HomebrewRunner {
             mutationID = nil
         }
         activeChildren[id] = nil
-        // The reason is read immediately before this call, so it can be released with it.
-        terminationReasons[id] = nil
+        terminations[id] = nil
     }
 
     private func reserve(_ command: HomebrewCommand, id: UUID) throws(BrewweryError) {
@@ -287,7 +295,7 @@ public actor HomebrewRunner {
 
     private func resolve(_ command: HomebrewCommand) async throws(BrewweryError) -> Executable {
         if command.isMutation || HomebrewInstallation.expected != nil {
-            let installation = try await detector.installation()
+            let installation = try await detector.installation(forMutation: command.isMutation)
             return Executable(path: installation.executable, installation: installation)
         }
         return Executable(path: try await detector.executableURL().path, installation: nil)

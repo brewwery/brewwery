@@ -1,9 +1,9 @@
 # Native Release Checklist
 
-## 1.4.0 scope
+## 1.5.0 scope
 
-Target **1.3.0 / 130 -> 1.4.0 / 140**. Track the local checks and pending release gates
-in [release QA](QA-1.4.0.md). See [release notes](release-notes/v1.4.0.md) for user-facing
+Target **1.4.0 / 140 -> 1.5.0 / 150**. Track the local checks and pending release gates
+in [release QA](QA-1.5.0.md). See [release notes](release-notes/v1.5.0.md) for user-facing
 changes. Do not promote the public feed or downloads until the final DMG is verified.
 
 ## Automated gates
@@ -30,6 +30,11 @@ is a build/test result, not a notarized public release.
 
 - Launch the exact packaged app, confirm Settings/About version and build, credit link,
   licenses, English/German/French/Spanish/Portuguese and both themes.
+- Verify that upgrading from 140 preserves grouped History, Favorites, notification
+  receipts and ignored/snoozed rules. An old group must not invent an upgrade impact.
+- Check the menu during an operation, including Services and Recent Activity. Check
+  that cancelling a scan leaves no cleanup authorization and changed previews require
+  a new review. Verify startup and menu command counts against [startup QA](QA-startup.md).
 - At 960 x 680, check Updates with bulk selection and History with filters. Verify the
   tab order, menu labels, keyboard focus, VoiceOver descriptions and reduced motion.
 - In an isolated profile, retry only unchanged or skipped targets after a restart.
@@ -58,8 +63,8 @@ is a build/test result, not a notarized public release.
   advertise old archives under the new GitHub tag or delta files that were never uploaded.
   `swift Scripts/verify-appcast.swift <appcast> <dmg> <bundle/Contents/Info.plist>` checks
   version/build, minimum OS, URL, exact byte length and EdDSA signature with the public key.
-- Compare SHA-256 after downloading the uploaded GitHub artifact, then promote the site's
-  version, DMG and appcast together. Recheck the public URLs after deployment and record
+- Compare SHA-256 after downloading the uploaded GitHub artifact. Deploy and verify the
+  website, DMG and docs before promoting the appcast. Recheck public URLs and record
   installed-app Sparkle QA separately from feed/signature verification.
 
 ## Remaining boundaries

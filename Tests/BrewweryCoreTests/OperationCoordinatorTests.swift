@@ -55,8 +55,11 @@ final class OperationCoordinatorTests: XCTestCase {
         let run = Task { try await coordinator.run(.upgrade(.init(name: "redis", kind: .formula)), kind: .upgrade, target: "redis") }
         _ = await fake.waitForGrandchildPID()
 
-        await coordinator.cancel()
-        XCTAssertTrue(coordinator.isCancelling)
+        let id = try XCTUnwrap(coordinator.progress?.id)
+        await coordinator.cancel(id: UUID())
+        XCTAssertFalse(coordinator.isCancelling, "A stale confirmation must not cancel a new command")
+        await coordinator.cancel(id: id)
+        XCTAssertTrue(coordinator.isCancelling || coordinator.progress?.status == .cancelled)
 
         let outcome = try await run.value
 

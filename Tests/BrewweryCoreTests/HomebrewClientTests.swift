@@ -38,6 +38,24 @@ final class HomebrewClientTests: XCTestCase {
         XCTAssertEqual(info.path, fake.executable.path)
     }
 
+    func testPartialConfigUsesCustomProbeOrOneAutomaticVersionFallback() async throws {
+        for custom in [false, true] {
+            let brew = try FakeBrew(overrides: #"""
+            echo "$*" >> "$0.calls"
+            if [ "$1" = config ]; then echo 'HOMEBREW_VERSION: '; exit 0; fi
+            """#)
+            defer { brew.cleanUp() }
+            let detector = brew.makeDetector()
+            let subject = HomebrewClient(detector: detector)
+            await detector.withStartupReads(custom ? brew.executable.path : nil) { _ in
+                let info = try? await subject.brewInfo()
+                XCTAssertEqual(info?.version, "Homebrew 4.5.0-test")
+            }
+            let log = try String(contentsOf: brew.executable.appendingPathExtension("calls"), encoding: .utf8)
+            XCTAssertEqual(log.split(separator: "\n"), custom ? ["--version", "config"] : ["config", "--version"])
+        }
+    }
+
     func testDoctorParsesDiagnosticsInsteadOfDumpingRawOutput() async throws {
         let result = try await client.doctor()
 
@@ -95,6 +113,7 @@ final class HomebrewClientTests: XCTestCase {
             ("taps", { _ = try await missing.taps() }),
             ("search", { _ = try await missing.search("redis") }),
             ("cleanup", { _ = try await missing.cleanupPreview() }),
+            ("disk usage", { _ = try await missing.diskUsage() }),
             ("doctor", { _ = try await missing.doctor() }),
             ("brewfile", { _ = try await missing.exportBrewfile() }),
             ("update", { try await missing.updateMetadata() }),

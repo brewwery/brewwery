@@ -14,9 +14,17 @@ final class InstallationSafetyTests: XCTestCase {
     dir=$(/usr/bin/dirname "$0")
     case "$1:$2" in
       --version:) [ ! -f "$dir/unavailable" ] || exit 1 ;;
-      --prefix:) if [ -f "$dir/moved" ]; then echo "$dir/new"; exit 0; fi ;;
-      cleanup:-n) echo "$*" >> "$dir/log"; echo 'Would remove: /fixture/Cellar/test/1 (1MB)'; exit 0 ;;
-      cleanup:|upgrade:*|bundle:*)
+      --prefix:)
+        [ ! -f "$dir/no-prefix" ] || exit 1
+        if [ -f "$dir/moved" ]; then echo "$dir/new"; exit 0; fi ;;
+      cleanup:-n)
+        echo "$*" >> "$dir/log"
+        [ ! -f "$dir/fail-preview" ] || exit 2
+        echo 'Would remove: /fixture/Cellar/test/1 (1MB)'
+        if [ -f "$dir/drift" ]; then echo 'Would remove: /fixture/Cellar/redis/7 (2MB)'; fi
+        exit 0 ;;
+      update:) echo update >> "$dir/log"; /usr/bin/touch "$dir/drift"; exit 0 ;;
+      cleanup:|upgrade:*|bundle:*|services:stop|uninstall:*|pin:*)
         echo "$*" >> "$dir/log"
         if [ "$2" = --formula ]; then
           for i in $(/usr/bin/jot 200); do [ ! -e "$dir/hold" ] && break; /bin/sleep 0.025; done
@@ -59,6 +67,82 @@ final class InstallationSafetyTests: XCTestCase {
         return try XCTUnwrap(app.updates.selectionForConfirmation())
     }
 
+    func testPackageAndServiceActionsRejectPrefixDriftEvenAfterRefreshingUpdates() async throws {
+        await app.prepare()
+        XCTAssertTrue(app.library.isInstalled(name: "wget", kind: .formula))
+        XCTAssertTrue(app.services.services.contains { $0.name == "redis" })
+        try Data().write(to: file("moved"))
+        await app.updates.refresh()
+        await assertMutationsRefused()
+    }
+
+    func testPackageAndServiceActionsRejectRetargetedSymlinkEvenWhenOutdatedFailed() async throws {
+        let link = file("brew-link")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: harness.fake.executable)
+        app.settings.customHomebrewPath = link.path
+        harness.fake.clearOutdated()
+        await app.prepare()
+        XCTAssertNotNil(app.updates.error)
+        XCTAssertTrue(app.library.isInstalled(name: "wget", kind: .formula))
+        try FileManager.default.removeItem(at: link)
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: other.executable)
+        await assertMutationsRefused()
+    }
+
+    private func assertMutationsRefused() async {
+        await app.performServiceAction(.stop, on: "redis")
+        await app.uninstallPackage(.init(name: "wget", kind: .formula))
+        await app.setPinned(true, formula: "wget")
+        await app.refreshHomebrewMetadata()
+        XCTAssertEqual(app.history.entries.map { $0.error?.code }, Array(repeating: .homebrewChanged, count: 4))
+        XCTAssertTrue(log(harness.fake).isEmpty)
+        XCTAssertTrue(log(other).isEmpty)
+    }
+
+    func testFailedInitialPrefixCannotBeReplacedByASubsequentCommand() async throws {
+        try Data().write(to: file("no-prefix"))
+        await app.prepare()
+        try FileManager.default.removeItem(at: file("no-prefix"))
+        await app.uninstallPackage(.init(name: "wget", kind: .formula))
+        XCTAssertEqual(app.history.entries.first?.error?.code, .homebrewChanged)
+        XCTAssertTrue(log(harness.fake).isEmpty)
+        let saved = await app.changeHomebrewPath(harness.fake.executable.path)
+        XCTAssertTrue(saved.valid)
+        await app.performServiceAction(.stop, on: "redis")
+        XCTAssertEqual(log(harness.fake), ["services stop redis"])
+    }
+
+    func testMetadataUpdateDiscardsConfirmedCleanup() async throws {
+        await app.prepare()
+        await app.cleanup.loadPreview()
+        let approved = app.cleanup.previewID
+        XCTAssertTrue(app.cleanup.canRunCleanup)
+        await app.refreshHomebrewMetadata()
+        XCTAssertFalse(app.cleanup.canRunCleanup)
+        await app.runCleanup(previewID: approved)
+        XCTAssertEqual(log(harness.fake), ["cleanup -n", "update"])
+    }
+
+    func testCleanupRechecksPlanAndRequiresNewApprovalAfterDriftOrFailedRead() async throws {
+        for marker in ["drift", "fail-preview"] {
+            await app.cleanup.loadPreview()
+            let approved = app.cleanup.previewID
+            try Data().write(to: file(marker))
+            await app.runCleanup(previewID: approved)
+            XCTAssertEqual(app.cleanup.error?.code, marker == "drift" ? .cleanupPreviewChanged : .cleanupPreviewFailed)
+            XCTAssertTrue(app.history.entries.isEmpty)
+            XCTAssertNil(app.cleanup.result)
+            XCTAssertFalse(app.cleanup.canRunCleanup)
+            try FileManager.default.removeItem(at: file(marker))
+            await app.runCleanup(previewID: approved)
+            XCTAssertFalse(log(harness.fake).contains("cleanup"))
+        }
+        await app.cleanup.loadPreview()
+        await app.runCleanup(previewID: app.cleanup.previewID)
+        XCTAssertEqual(log(harness.fake).filter { $0 == "cleanup" }.count, 1)
+        XCTAssertEqual(app.cleanup.result?.success, true)
+    }
+
     private func openBrewfile(_ text: String = "brew \"jq\"") async {
         app.brewfile.open(starter: .init(id: "test", title: "Test", description: "", content: text))
         await app.checkBrewfile()
@@ -83,7 +167,7 @@ final class InstallationSafetyTests: XCTestCase {
         await subject.cleanup.loadPreview()
         XCTAssertTrue(subject.cleanup.canRunCleanup)
         try Data().write(to: file("unavailable"))
-        await subject.runCleanup()
+        await subject.runCleanup(previewID: subject.cleanup.previewID)
         XCTAssertEqual(subject.cleanup.error?.code, .homebrewChanged)
         do { _ = try await client.updateMetadata(); XCTFail("Unexpected fallback") }
         catch { XCTAssertEqual(error.code, .homebrewChanged) }
@@ -94,7 +178,7 @@ final class InstallationSafetyTests: XCTestCase {
     func testChangedPrefixRejectsAndConsumesCleanupPreview() async throws {
         await app.cleanup.loadPreview()
         try Data().write(to: file("moved"))
-        await app.runCleanup()
+        await app.runCleanup(previewID: app.cleanup.previewID)
         XCTAssertEqual(app.cleanup.error?.code, .homebrewChanged)
         XCTAssertFalse(app.cleanup.canRunCleanup)
         XCTAssertEqual(log(harness.fake), ["cleanup -n"])
@@ -111,7 +195,7 @@ final class InstallationSafetyTests: XCTestCase {
         XCTAssertTrue(app.cleanup.canRunCleanup)
         try FileManager.default.removeItem(at: link)
         try FileManager.default.createSymbolicLink(at: link, withDestinationURL: other.executable)
-        await app.runCleanup()
+        await app.runCleanup(previewID: app.cleanup.previewID)
         XCTAssertEqual(app.cleanup.error?.code, .homebrewChanged)
         XCTAssertEqual(log(harness.fake), ["cleanup -n"])
         XCTAssertTrue(log(other).isEmpty)

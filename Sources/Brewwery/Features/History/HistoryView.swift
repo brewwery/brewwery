@@ -8,6 +8,7 @@ struct HistoryView: View {
 
     @State private var filter: HistoryFilter
     @State private var visibleLimit = 40
+    @State private var highlightedGroup: UUID?
 
     init(filter: HistoryFilter = HistoryFilter()) {
         _filter = State(initialValue: filter)
@@ -16,6 +17,23 @@ struct HistoryView: View {
     private var entries: [HistoryEntry] { brewwery.history.entries }
 
     var body: some View {
+        ScrollViewReader { proxy in
+            let requested = brewwery.state.pendingHistoryGroup
+            page
+                .onChange(of: requested, initial: true) { _, id in
+                    if id != nil { filter = HistoryFilter() }
+                }
+                // A receipt hidden by a filter only exists after the unfiltered view renders.
+                .onChange(of: filter == HistoryFilter() ? requested : nil, initial: true) { _, id in
+                    guard let id else { return }
+                    brewwery.state.pendingHistoryGroup = nil
+                    highlightedGroup = id
+                    proxy.scrollTo(id, anchor: .top)
+                }
+        }
+    }
+
+    private var page: some View {
         PageScrollView {
             PageHeader(
                 title: "History",
@@ -32,7 +50,10 @@ struct HistoryView: View {
             filterBar
             content(filter.groups(in: entries))
         }
-        .onChange(of: filter) { visibleLimit = 40 }
+        .onChange(of: filter) {
+            visibleLimit = 40
+            if filter != HistoryFilter() { highlightedGroup = nil }
+        }
     }
 
     private var summary: some View {
@@ -85,6 +106,14 @@ struct HistoryView: View {
             LazyVStack(spacing: Metrics.rowSpacing) {
                 ForEach(groups.prefix(visibleLimit)) { group in
                     HistoryCard(group: group)
+                        .overlay {
+                            if group.id == highlightedGroup {
+                                RoundedRectangle(cornerRadius: Metrics.cardRadius)
+                                    .strokeBorder(BrewweryColor.accent, lineWidth: 1)
+                                    .allowsHitTesting(false)
+                            }
+                        }
+                        .id(group.id)
                 }
                 if groups.count > visibleLimit {
                     Button("Show \(min(40, groups.count - visibleLimit)) more") {
@@ -121,15 +150,6 @@ private extension PackageOutcome {
         case .unchanged: "Unchanged"
         case .notRun: "Not run"
         case .unverified: "Could not verify"
-        }
-    }
-
-    func countLabel(_ count: Int) -> LocalizedStringResource {
-        switch self {
-        case .updated: "\(count) updated"
-        case .unchanged: "\(count) unchanged"
-        case .notRun: "\(count) not run"
-        case .unverified: "\(count) unverified"
         }
     }
 
@@ -171,7 +191,7 @@ private struct HistoryCard: View {
     var body: some View {
         BrewweryCard {
             VStack(alignment: .leading, spacing: Metrics.rowSpacing) {
-                if group.packageCount > 0 {
+                if group.visibleCount > 0 {
                     let counts = group.summary
                     HStack(spacing: Metrics.tightSpacing) {
                         ForEach(PackageOutcome.allCases, id: \.self) { outcome in
@@ -191,6 +211,9 @@ private struct HistoryCard: View {
                     if receipt.id != group.receipts.first?.id { Divider().overlay(BrewweryColor.border) }
                     HistoryCommand(receipt: receipt)
                 }
+                if let impact = group.impact {
+                    UpgradeImpactSection(impact: impact)
+                }
             }
         }
     }
@@ -201,7 +224,7 @@ private struct HistoryCommand: View {
     let receipt: HistoryGroup.Receipt
     private var entry: HistoryEntry { receipt.entry }
     private var title: Text {
-        if entry.status == .failed, !receipt.results.isEmpty {
+        if entry.status == .failed, entry.selectedUpgradeResults != nil {
             return Text("Upgrade command failed")
         }
         return Text(verbatim: entry.title)

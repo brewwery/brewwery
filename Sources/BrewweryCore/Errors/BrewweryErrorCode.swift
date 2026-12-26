@@ -24,6 +24,7 @@ public enum BrewweryErrorCode: String, Codable, Sendable, CaseIterable {
     case packageUninstallFailed = "PACKAGE_UNINSTALL_FAILED"
     case invalidServiceName = "INVALID_SERVICE_NAME"
     case cleanupPreviewFailed = "CLEANUP_PREVIEW_FAILED"
+    case cleanupPreviewChanged = "CLEANUP_PREVIEW_CHANGED"
     case cleanupRunFailed = "CLEANUP_RUN_FAILED"
     case doctorFailed = "DOCTOR_FAILED"
     case brewfileExportFailed = "BREWFILE_EXPORT_FAILED"

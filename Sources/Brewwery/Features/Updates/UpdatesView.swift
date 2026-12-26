@@ -31,12 +31,34 @@ struct UpdatesView: View {
             OperationProgressPanel()
             content
         }
-        .task { if updates.lastChecked == nil { await updates.refresh() } }
+        .onChange(of: brewwery.state.pendingUpdateCheck, initial: true) { _, requested in
+            guard requested else { return }
+            brewwery.state.pendingUpdateCheck = false
+            requestMetadataCheck()
+        }
+        .task {
+            if updates.lastChecked == nil, !brewwery.isPreparing, !brewwery.state.pendingUpdateCheck,
+               confirmation == nil, !brewwery.operations.isRunning {
+                await updates.refresh()
+            }
+        }
         .confirmation($confirmation, isWorking: brewwery.operations.isRunning) { _ in
             guard let action = pending else { return }
             pending = nil
             Task { await confirm(action) }
         }
+    }
+
+    private func requestMetadataCheck() {
+        guard brewwery.canCheckHomebrewUpdates, confirmation == nil else { return }
+        pending = .metadata
+        confirmation = ConfirmationRequest(
+            title: "Check for Homebrew updates?",
+            message: "Brewwery will run",
+            command: "brew update",
+            note: "Brewwery will then refresh outdated packages. This may use the network and can take a little while.",
+            confirmLabel: "Check for updates"
+        )
     }
 
     private var header: some View {
@@ -50,16 +72,9 @@ struct UpdatesView: View {
 
             ActionButton(title: isChecking ? "Checking..." : "Check for updates",
                          systemImage: "arrow.triangle.2.circlepath", isBusy: isChecking) {
-                pending = .metadata
-                confirmation = ConfirmationRequest(
-                    title: "Check for Homebrew updates?",
-                    message: "Brewwery will run",
-                    command: "brew update",
-                    note: "Brewwery will then refresh outdated packages. This may use the network and can take a little while.",
-                    confirmLabel: "Check for updates"
-                )
+                requestMetadataCheck()
             }
-            .disabled(isBusy)
+            .disabled(!brewwery.canCheckHomebrewUpdates)
 
             ActionButton(title: "Upgrade all", systemImage: "arrow.down.circle", variant: .primary) {
                 guard let selection = updates.upgradeAllForConfirmation() else { return }

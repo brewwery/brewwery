@@ -150,6 +150,33 @@ final class HomebrewRunnerTests: XCTestCase {
         XCTAssertTrue(gone, "the grandchild process survived cancellation")
     }
 
+    func testCooperativeProcessCanHandleTermBeforeEscalation() async throws {
+        let brew = try FakeBrew(overrides: #"""
+        if [ "$1" = cleanup ]; then
+            trap 'echo stopped; exit 0' TERM
+            echo ready
+            for i in $(/usr/bin/jot 150); do /bin/sleep 0.05; done
+            exit 1
+        fi
+        """#)
+        defer { brew.cleanUp() }
+        let runner = HomebrewRunner(detector: brew.makeDetector())
+        let id = UUID()
+        let events = try await runner.stream(.cleanup, kind: .cleanup, id: id)
+        var stopped = false
+        for await event in events {
+            switch event {
+            case .output(_, let chunk, _) where chunk.contains("ready"):
+                await runner.cancel(id)
+            case .failed(let stdout, _, _, let error, _):
+                XCTAssertEqual(error.code, .operationCancelled)
+                stopped = stdout.contains("stopped")
+            default: break
+            }
+        }
+        XCTAssertTrue(stopped, "The child should receive SIGTERM before any forced stop")
+    }
+
     func testCancellingAnUnknownOperationReportsNoSignalSent() async {
         let sent = await runner.cancel(UUID())
 

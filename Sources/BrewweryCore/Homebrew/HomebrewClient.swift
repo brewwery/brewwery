@@ -9,6 +9,7 @@ import Foundation
 public actor HomebrewClient {
     public let detector: HomebrewDetector
     private let runner: HomebrewRunner
+    private let configuredCache: String?
 
     public init(
         detector: HomebrewDetector = HomebrewDetector(),
@@ -16,6 +17,7 @@ public actor HomebrewClient {
         journal: MutationJournal? = nil
     ) {
         self.detector = detector
+        self.configuredCache = environment["HOMEBREW_CACHE"]
         self.runner = HomebrewRunner(detector: detector, environment: environment, journal: journal)
     }
 
@@ -37,15 +39,17 @@ public actor HomebrewClient {
     }
 
     public func brewInfo() async throws(BrewweryError) -> BrewInfo {
-        let detection = await detector.detect()
+        let (detection, validatedVersion) = await detector.detectWithVersion()
         guard detection.found, let path = detection.path else { throw detection.error ?? .homebrewNotFound }
 
-        // `brew config` and `brew --version` are best-effort: a partial answer is better
-        // than an error page, matching `get_brew_info`'s `.ok()` handling.
+        // Only ask for the fallback when config didn't already give us the version.
         let config = try? await runner.run(.config).stdout
-        let version = try? await runner.run(.version).stdout
-
-        return BrewConfigParser.makeInfo(path: path, configOutput: config, versionOutput: version)
+        let pairs = config.map(KeyValueParser.parse) ?? []
+        var version = validatedVersion
+        if version == nil, KeyValueParser.value(for: "HOMEBREW_VERSION", in: pairs) == nil {
+            version = try? await runner.run(.version).stdout
+        }
+        return BrewConfigParser.makeInfo(path: path, pairs: pairs, versionOutput: version)
     }
 
     public func validate(path: String) -> BrewPathValidationResult {
@@ -207,11 +211,36 @@ public actor HomebrewClient {
 
     // MARK: - Cleanup
 
+    /// On demand only. A size estimate is not a cleanup preview or an authorization.
+    public func diskUsage() async throws -> DiskUsage {
+        let source = try await detector.installation()
+        return try await HomebrewInstallation.$expected.withValue(source) {
+            let cellar = try await runner.run(.cellar).stdout
+            let caskroom = try await runner.run(.caskroom).stdout
+            let cache = try await runner.run(.cache).stdout
+            var report = try await DiskUsageScanner().scan(
+                source: source, cellar: cellar, caskroom: caskroom, cache: cache, configuredCache: configuredCache
+            )
+            try Task.checkCancellation()
+            // Homebrew may not supply an estimate; never substitute the entire cache size.
+            if let output = try? await runner.run(.cleanupPreview) {
+                report.estimatedCleanup = CleanupParser.estimate(output)
+            }
+            try Task.checkCancellation()
+            _ = try await detector.installation()
+            return report
+        }
+    }
+
     public func cleanupPreview() async throws(BrewweryError) -> CleanupPreview {
         try await requireHomebrew()
         do {
-            return CleanupParser.parsePreview(try await runner.run(.cleanupPreview).stdout)
+            let output = try await runner.run(.cleanupPreview)
+            var preview = CleanupParser.parsePreview(output.stdout)
+            preview.totalSize = CleanupParser.estimate(output)
+            return preview
         } catch {
+            if [.homebrewChanged, .operationCancelled, .operationTimeout].contains(error.code) { throw error }
             throw BrewweryError(
                 code: .cleanupPreviewFailed,
                 message: "Failed to preview Homebrew cleanup.",
@@ -329,7 +358,7 @@ private extension BrewweryError {
     func mapped(to code: BrewweryErrorCode, phase: String) -> BrewweryError {
         switch self.code {
         case .operationInProgress, .operationRecoveryRequired, .operationCancelled, .operationTimeout,
-             .invalidPackageName, .invalidCaskToken, .brewJSONParseFailed, .homebrewNotFound, .packageInfoFailed:
+             .invalidPackageName, .invalidCaskToken, .brewJSONParseFailed, .homebrewNotFound, .homebrewChanged, .packageInfoFailed:
             self
         default:
             BrewweryError(code: code, message: "Package \(phase) failed.", raw: raw ?? message)
@@ -339,7 +368,7 @@ private extension BrewweryError {
     /// `mapTapError`.
     func mappedTap(action: String) -> BrewweryError {
         if [.operationInProgress, .operationRecoveryRequired, .operationCancelled, .operationTimeout].contains(code) { return self }
-        guard code != .invalidTapName, code != .homebrewNotFound else { return self }
+        guard code != .invalidTapName, code != .homebrewNotFound, code != .homebrewChanged else { return self }
         return BrewweryError(
             code: .tapCommandFailed,
             message: "Failed to \(action) Homebrew tap.",
@@ -353,7 +382,7 @@ private extension BrewweryError {
         if [.operationInProgress, .operationRecoveryRequired, .operationCancelled, .operationTimeout].contains(code) { return self }
         let text = (raw ?? message).lowercased()
 
-        if code == .invalidServiceName || code == .homebrewNotFound { return self }
+        if code == .invalidServiceName || code == .homebrewNotFound || code == .homebrewChanged { return self }
 
         if text.contains("undefined method 'stop_timeout'") {
             return BrewweryError(

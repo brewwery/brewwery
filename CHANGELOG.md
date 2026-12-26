@@ -1,5 +1,36 @@
 # Changelog
 
+## 1.5.0
+
+2026-12-26, build 150. [Release and downloads](https://github.com/brewwery/brewwery/releases/tag/v1.5.0).
+See [release notes](docs/release-notes/v1.5.0.md) and [release QA](docs/QA-1.5.0.md).
+
+- **Upgrade Impact** shows version changes detected outside the selection in the
+  progress panel and History, even after a partial failure. These changes are
+  searchable but never added to selected totals or **Review remaining**.
+- Faster Dashboard startup, especially with a custom Homebrew path. Startup
+  reads share one version check; changes to packages still require fresh checks.
+- **Disk usage** in Cleanup scans Cellar, Caskroom and the Homebrew cache only
+  on request. It shows the five largest packages and Homebrew's separate cleanup
+  estimate. Scanning can be cancelled and never authorizes removal.
+- The macOS menu bar shows active Homebrew updates, version changes and the
+  last check time. Choose a package to filter Updates, or a running operation
+  to see its progress. Opening the menu never runs brew. **Check for updates**
+  opens the same confirmation as the Updates page.
+- **Services** in the menu bar shows the last known status of up to ten
+  services, running first. **Recent Activity** shows the last five operations,
+  grouping multi-command upgrades with their package outcomes. Choose a row
+  to reveal it in Services or History without repeating the operation.
+- Brewwery stops a cancelled command's process group before allowing another
+  change. Commands are refused if the selected Homebrew executable resolves to
+  a different path or its prefix changes.
+- Cleanup rechecks the approved preview before removing files. A changed plan
+  needs a new preview and confirmation. A cancelled cleanup is now distinct
+  from a preview error, and restarting a disk scan cannot overlap the old scan.
+- The menu refreshes services after package changes and hides stale package
+  actions when an update check fails. A successful Homebrew update refreshes
+  the displayed Homebrew version.
+
 ## 1.4.0
 
 2026-12-20, build 140. [Release and downloads](https://github.com/brewwery/brewwery/releases/tag/v1.4.0).

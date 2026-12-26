@@ -68,7 +68,17 @@ final class ChildProcess: @unchecked Sendable {
         defer { posix_spawnattr_destroy(&attributes) }
         // pgroup 0 => the child becomes the leader of a new group whose id is its own pid.
         posix_spawnattr_setpgroup(&attributes, group)
-        posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_CLOEXEC_DEFAULT))
+        // A dispatch worker can block SIGTERM. Give brew its own normal signal handling.
+        var mask = sigset_t()
+        sigemptyset(&mask)
+        posix_spawnattr_setsigmask(&attributes, &mask)
+        var defaults = sigset_t()
+        sigemptyset(&defaults)
+        sigaddset(&defaults, SIGTERM)
+        posix_spawnattr_setsigdefault(&attributes, &defaults)
+        posix_spawnattr_setflags(&attributes, Int16(
+            POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF
+        ))
 
         let argv: [UnsafeMutablePointer<CChar>?] =
             ([executablePath] + arguments).map { strdup($0) } + [nil]
@@ -184,6 +194,11 @@ final class ChildProcess: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         return terminationStatus ?? -1
+    }
+
+    /// A helper can outlive its parent and close both inherited pipes.
+    var groupIsAlive: Bool {
+        kill(-groupID, 0) == 0 || errno == EPERM
     }
 
     /// Signals the child's process group, falling back to the child alone if the

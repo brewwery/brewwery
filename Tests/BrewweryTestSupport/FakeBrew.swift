@@ -34,6 +34,9 @@ public struct FakeBrew: Sendable {
         #!/bin/sh
         \(overrides)
         case "$1" in
+          --cellar) echo "\(directory.path)/Cellar"; exit 0 ;;
+          --caskroom) echo "\(directory.path)/Caskroom"; exit 0 ;;
+          --cache) echo "\(directory.path)/Cache"; exit 0 ;;
           --prefix)
             /usr/bin/dirname "$0"
             exit 0
@@ -185,7 +188,9 @@ public struct FakeBrew: Sendable {
     /// even a detector with no custom path resolves to the double rather than the real
     /// Homebrew on the Mac running the tests.
     public func makeClient() -> HomebrewClient {
-        HomebrewClient(detector: makeDetector(), journal: MutationJournal(directory: directory))
+        var environment = HomebrewEnvironment.values()
+        environment["HOMEBREW_CACHE"] = directory.appendingPathComponent("Cache").path
+        return HomebrewClient(detector: makeDetector(), environment: environment, journal: MutationJournal(directory: directory))
     }
 
     public func makeDetector() -> HomebrewDetector {

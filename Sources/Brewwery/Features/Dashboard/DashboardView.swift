@@ -31,9 +31,11 @@ struct DashboardView: View {
             homebrewDetails
         }
         .task {
+            // On first appearance prepare() owns all three reads, even if this task runs first.
+            guard system.detection != nil, !brewwery.isPreparing else { return }
             await withTaskGroup { group in
-                if !brewwery.isPreparing && !library.isLoading { group.addTask { _ = await library.loadAll() } }
-                if !brewwery.isPreparing && !updates.isLoading { group.addTask { await updates.refresh() } }
+                if !library.isLoading { group.addTask { _ = await library.loadAll() } }
+                if !updates.isLoading { group.addTask { await updates.refresh() } }
                 group.addTask { await services.refresh() }
             }
         }

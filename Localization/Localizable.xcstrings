@@ -1,6 +1,190 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Cleanup preview changed": {
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "La vista previa de limpieza ha cambiado"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "L’aperçu du nettoyage a changé"}},
+        "pt": {"stringUnit": {"state": "translated", "value": "A prévia da limpeza mudou"}},
+        "de": {"stringUnit": {"state": "translated", "value": "Vorschau der Bereinigung geändert"}}
+      }
+    },
+    "The cleanup list changed. Nothing was removed. Review a new preview before continuing.": {
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "La lista de limpieza ha cambiado. No se ha eliminado nada. Revisa una nueva vista previa antes de continuar."}},
+        "fr": {"stringUnit": {"state": "translated", "value": "La liste de nettoyage a changé. Rien n’a été supprimé. Vérifiez le nouvel aperçu avant de continuer."}},
+        "pt": {"stringUnit": {"state": "translated", "value": "A lista de limpeza mudou. Nada foi removido. Confira uma nova prévia antes de continuar."}},
+        "de": {"stringUnit": {"state": "translated", "value": "Die Bereinigungsliste hat sich geändert. Es wurde nichts entfernt. Prüfe vor dem Fortfahren eine neue Vorschau."}}
+      }
+    },
+    "Recent Activity": {
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Actividad reciente"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Activité récente"}},
+        "pt": {"stringUnit": {"state": "translated", "value": "Atividade recente"}},
+        "de": {"stringUnit": {"state": "translated", "value": "Letzte Aktivitäten"}}
+      }
+    },
+    "Open History": {
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Abrir historial"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Ouvrir l’historique"}},
+        "pt": {"stringUnit": {"state": "translated", "value": "Abrir histórico"}},
+        "de": {"stringUnit": {"state": "translated", "value": "Verlauf öffnen"}}
+      }
+    },
+    "Show all services": {
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Mostrar todos los servicios"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Afficher tous les services"}},
+        "pt": {"stringUnit": {"state": "translated", "value": "Mostrar todos os serviços"}},
+        "de": {"stringUnit": {"state": "translated", "value": "Alle Dienste anzeigen"}}
+      }
+    },
+    "Services not checked yet": {
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Servicios aún sin comprobar"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Services pas encore vérifiés"}},
+        "pt": {"stringUnit": {"state": "translated", "value": "Serviços ainda não verificados"}},
+        "de": {"stringUnit": {"state": "translated", "value": "Dienste noch nicht geprüft"}}
+      }
+    },
+    "History may be incomplete": {
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "El historial puede estar incompleto"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "L’historique peut être incomplet"}},
+        "pt": {"stringUnit": {"state": "translated", "value": "O histórico pode estar incompleto"}},
+        "de": {"stringUnit": {"state": "translated", "value": "Verlauf möglicherweise unvollständig"}}
+      }
+    },
+    "Last checked %@": {
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Última comprobación: %@"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Dernière vérification : %@"}},
+        "pt": {"stringUnit": {"state": "translated", "value": "Última verificação: %@"}},
+        "de": {"stringUnit": {"state": "translated", "value": "Zuletzt geprüft: %@"}}
+      }
+    },
+    "Upgrading %@…": {
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Actualizando %@…"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Mise à jour de %@…"}},
+        "pt": {"stringUnit": {"state": "translated", "value": "Atualizando %@…"}},
+        "de": {"stringUnit": {"state": "translated", "value": "%@ wird aktualisiert…"}}
+      }
+    },
+    "Installing %@…": {
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Instalando %@…"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Installation de %@…"}},
+        "pt": {"stringUnit": {"state": "translated", "value": "Instalando %@…"}},
+        "de": {"stringUnit": {"state": "translated", "value": "%@ wird installiert…"}}
+      }
+    },
+    "Uninstalling %@…": {
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Desinstalando %@…"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Désinstallation de %@…"}},
+        "pt": {"stringUnit": {"state": "translated", "value": "Desinstalando %@…"}},
+        "de": {"stringUnit": {"state": "translated", "value": "%@ wird deinstalliert…"}}
+      }
+    },
+    "Items: %lld": {
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Elementos: %lld"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Éléments : %lld"}},
+        "pt": {"stringUnit": {"state": "translated", "value": "Itens: %lld"}},
+        "de": {"stringUnit": {"state": "translated", "value": "Elemente: %lld"}}
+      }
+    },
+    "Disk usage": {
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Uso del disco"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Espace disque"}},
+        "pt": {"stringUnit": {"state": "translated", "value": "Uso do disco"}},
+        "de": {"stringUnit": {"state": "translated", "value": "Speicherbelegung"}}
+      }
+    },
+    "Scan disk usage": {
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Analizar uso del disco"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Analyser l’espace disque"}},
+        "pt": {"stringUnit": {"state": "translated", "value": "Analisar uso do disco"}},
+        "de": {"stringUnit": {"state": "translated", "value": "Speicher analysieren"}}
+      }
+    },
+    "Rescan": {
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Volver a analizar"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Relancer l’analyse"}},
+        "pt": {"stringUnit": {"state": "translated", "value": "Analisar novamente"}},
+        "de": {"stringUnit": {"state": "translated", "value": "Erneut analysieren"}}
+      }
+    },
+    "Scanning Homebrew storage...": {
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Analizando el espacio que usa Homebrew..."}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Analyse de l’espace occupé par Homebrew..."}},
+        "pt": {"stringUnit": {"state": "translated", "value": "Analisando o espaço usado pelo Homebrew..."}},
+        "de": {"stringUnit": {"state": "translated", "value": "Speicherbelegung von Homebrew wird analysiert..."}}
+      }
+    },
+    "Measure formulae, Caskroom and cache files. Nothing is removed without confirmation.": {
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Calcula el espacio que ocupan las fórmulas, Caskroom y la caché. No se elimina nada sin confirmación."}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Mesurez l’espace occupé par les formules, Caskroom et le cache. Aucune suppression sans confirmation."}},
+        "pt": {"stringUnit": {"state": "translated", "value": "Veja o espaço ocupado pelas fórmulas, pelo Caskroom e pelo cache. Nada é removido sem confirmação."}},
+        "de": {"stringUnit": {"state": "translated", "value": "Speicherbelegung von Formulae, Caskroom und Cache ermitteln. Ohne Bestätigung wird nichts gelöscht."}}
+      }
+    },
+    "Total on disk": {
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Total en disco"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Espace occupé"}},
+        "pt": {"stringUnit": {"state": "translated", "value": "Total em disco"}},
+        "de": {"stringUnit": {"state": "translated", "value": "Gesamt auf dem Volume"}}
+      }
+    },
+    "Estimated savings": {
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Espacio recuperable estimado"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Gain d’espace estimé"}},
+        "pt": {"stringUnit": {"state": "translated", "value": "Economia estimada"}},
+        "de": {"stringUnit": {"state": "translated", "value": "Geschätzte Einsparung"}}
+      }
+    },
+    "Cache": {
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Caché"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Cache"}},
+        "pt": {"stringUnit": {"state": "translated", "value": "Cache"}},
+        "de": {"stringUnit": {"state": "translated", "value": "Cache"}}
+      }
+    },
+    "Caskroom": {
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Caskroom"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Caskroom"}},
+        "pt": {"stringUnit": {"state": "translated", "value": "Caskroom"}},
+        "de": {"stringUnit": {"state": "translated", "value": "Caskroom"}}
+      }
+    },
+    "Largest packages": {
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Paquetes más grandes"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Paquets les plus volumineux"}},
+        "pt": {"stringUnit": {"state": "translated", "value": "Maiores pacotes"}},
+        "de": {"stringUnit": {"state": "translated", "value": "Größte Pakete"}}
+      }
+    },
+    "Apps outside Caskroom are excluded. Homebrew estimates savings with brew cleanup -n.": {
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "No se incluyen las aplicaciones fuera de Caskroom. Homebrew calcula el espacio recuperable con brew cleanup -n."}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Les apps hors de Caskroom sont exclues. Homebrew estime le gain d’espace avec brew cleanup -n."}},
+        "pt": {"stringUnit": {"state": "translated", "value": "Apps fora do Caskroom não são incluídos. O Homebrew estima a economia com brew cleanup -n."}},
+        "de": {"stringUnit": {"state": "translated", "value": "Apps außerhalb von Caskroom sind nicht enthalten. Homebrew schätzt die Einsparung mit brew cleanup -n."}}
+      }
+    },
     "OK": {
       "localizations": {
         "es": {"stringUnit": {"state": "translated", "value": "Aceptar"}},
@@ -503,6 +687,22 @@
         "fr": {"stringUnit": {"state": "translated", "value": "Résultats de la mise à jour des paquets sélectionnés"}},
         "pt": {"stringUnit": {"state": "translated", "value": "Resultados da atualização dos pacotes selecionados"}},
         "de": {"stringUnit": {"state": "translated", "value": "Ergebnisse der ausgewählten Updates"}}
+      }
+    },
+    "Other detected changes": {
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Otros cambios detectados"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Autres changements détectés"}},
+        "pt": {"stringUnit": {"state": "translated", "value": "Outras alterações detectadas"}},
+        "de": {"stringUnit": {"state": "translated", "value": "Weitere erkannte Änderungen"}}
+      }
+    },
+    "Some installed versions could not be compared.": {
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "No se pudieron comparar algunas versiones instaladas."}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Impossible de comparer certaines versions installées."}},
+        "pt": {"stringUnit": {"state": "translated", "value": "Não foi possível comparar algumas versões instaladas."}},
+        "de": {"stringUnit": {"state": "translated", "value": "Einige installierte Versionen konnten nicht verglichen werden."}}
       }
     },
     "Updated: %@ → %@": {

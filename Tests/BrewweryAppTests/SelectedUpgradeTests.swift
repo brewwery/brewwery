@@ -24,6 +24,8 @@ final class SelectedUpgradeTests: XCTestCase {
     cask firefox 1.0 false
     """
 
+    private static let withDependency = initial + "\nformula openssl@3 3.5.0 false 3.5.1"
+
     private static let fixture = #"""
     dir=$(/usr/bin/dirname "$0")
     inventory="$dir/inventory"
@@ -68,6 +70,7 @@ final class SelectedUpgradeTests: XCTestCase {
           [ ! -f "$dir/fail-$name" ] || { echo "test failure: $name" >&2; exit 63; }
           /usr/bin/awk -v k="$kind" -v n="$name" '
             $1 == k && $2 == n && $4 != "true" { $3 = $5 ? $5 : "2.0"; found = 1 }
+            k == "formula" && n == "jq" && $2 == "openssl@3" { $3 = $5 }
             { print }
             END { if (!found) exit 1 }
           ' "$inventory" > "$inventory.next" || exit 64
@@ -112,10 +115,10 @@ final class SelectedUpgradeTests: XCTestCase {
         return try String(contentsOf: file("upgrades"), encoding: .utf8).split(separator: "\n").map(String.init)
     }
 
-    private func assertChangedOnly(_ ids: Set<String>, line: UInt = #line) throws {
-        let expected = Self.initial.split(separator: "\n").map { row in
+    private func assertChangedOnly(_ ids: Set<String>, from inventory: String? = nil, line: UInt = #line) throws {
+        let expected = (inventory ?? Self.initial).split(separator: "\n").map { row in
             var fields = row.split(separator: " ").map(String.init)
-            if ids.contains("\(fields[0]):\(fields[1])") { fields[2] = "2.0" }
+            if ids.contains("\(fields[0]):\(fields[1])") { fields[2] = fields.count > 4 ? fields[4] : "2.0" }
             return fields.joined(separator: " ")
         }
         let actual = try String(contentsOf: file("inventory"), encoding: .utf8).split(separator: "\n").map(String.init)
@@ -134,6 +137,19 @@ final class SelectedUpgradeTests: XCTestCase {
         await app.upgradeSelected(cask)
         XCTAssertEqual(try commands(), ["upgrade|--cask|redis"])
         try assertChangedOnly(["cask:redis"])
+    }
+
+    private func assertRecentUpgrade(_ expected: [String], line: UInt = #line) throws {
+        let status = StatusMenu(app: app, showWindow: { XCTFail("Menu inspection must not navigate") })
+        let recent = try XCTUnwrap(status.menu.item(withTitle: "Recent Activity")?.submenu)
+        status.menuNeedsUpdate(recent)
+        let rows = recent.items.filter { $0.image != nil }
+        XCTAssertEqual(rows.count, 1, line: line)
+        let row = try XCTUnwrap(rows.first)
+        XCTAssertTrue(row.title.hasPrefix("Upgrade: jq, redis, iTerm2"), row.title, line: line)
+        let details: String
+        if #available(macOS 14.4, *) { details = row.subtitle ?? "" } else { details = row.title }
+        for result in expected { XCTAssertTrue(details.contains(result), details, line: line) }
     }
 
     func testMixedConfirmedSelectionChangesOnlyThreeOfSevenPackages() async throws {
@@ -162,6 +178,7 @@ final class SelectedUpgradeTests: XCTestCase {
         XCTAssertEqual(groups.count, 1)
         XCTAssertEqual(groups.first?.summary, [.updated: 3])
         XCTAssertEqual(groups.first?.receipts.map(\.entry.command), ["brew upgrade --formula jq redis", "brew upgrade --cask iterm2"])
+        try assertRecentUpgrade(["Command completed", "3 updated"])
         app.state.select(.history)
         let history = try await harness.host(RootView(), settle: .milliseconds(150))
         XCTAssertTrue(try harness.snapshot(history, named: "history-mixed").hasVisibleContent)
@@ -182,6 +199,23 @@ final class SelectedUpgradeTests: XCTestCase {
         XCTAssertEqual(receipt.selectedUpgradeResults?.first?.outcome, .unchanged(["1.0"]))
         XCTAssertEqual(receipt.selectedUpgradeResults, app.operations.progress?.selectedUpgradeResults)
         XCTAssertFalse(app.state.toasts.contains { String(localized: $0.title).contains("Upgraded jq") })
+        XCTAssertEqual(receipt.upgradeImpact?.changes, [])
+        XCTAssertEqual(receipt.upgradeImpact?.isIncomplete, false)
+    }
+
+    func testImpactBelongsToTheBatchNotEachCommand() async throws {
+        try Self.withDependency.write(to: file("inventory"), atomically: true, encoding: .utf8)
+        try select("formula:jq", "formula:redis", "cask:iterm2")
+        await app.upgradeSelected(try selection())
+        XCTAssertEqual(try commands(), ["upgrade|--formula|jq|redis", "upgrade|--cask|iterm2"])
+        try assertOpenSSLImpact(app.operations.progress?.upgradeImpact)
+        let entries = await HistoryStore(directory: harness.directory).entries
+        XCTAssertEqual(entries.count, 2)
+        XCTAssertEqual(entries.compactMap(\.upgradeImpact).count, 1)
+        let groups = HistoryFilter().groups(in: entries)
+        XCTAssertEqual(groups.count, 1)
+        XCTAssertEqual(groups.first?.summary, [.updated: 3])
+        try assertOpenSSLImpact(groups.first?.impact)
     }
 
     func testEmptyPinnedAndAbandonedSelectionNeverSpawnAnUpgrade() throws {
@@ -305,18 +339,32 @@ final class SelectedUpgradeTests: XCTestCase {
         return try XCTUnwrap(app.operations.progress?.remainingUpgrade)
     }
 
+    private func assertOpenSSLImpact(_ value: UpgradeImpact?, line: UInt = #line) throws {
+        let impact = try XCTUnwrap(value, line: line)
+        XCTAssertFalse(impact.isIncomplete, line: line)
+        XCTAssertEqual(impact.changes.map(\.id), ["formula:openssl@3"], line: line)
+        XCTAssertEqual(impact.changes.first?.before, ["3.5.0"], line: line)
+        XCTAssertEqual(impact.changes.first?.after, ["3.5.1"], line: line)
+    }
+
     func testPartialFailureRefreshesActualVersionsAndDoesNotStartCasks() async throws {
+        // The library still holds the seven original rows. Only a fresh read sees OpenSSL.
+        await app.library.loadAll()
+        try Self.withDependency.write(to: file("inventory"), atomically: true, encoding: .utf8)
         let remaining = try await failAfterJQ()
         XCTAssertEqual(try commands(), ["upgrade|--formula|jq|redis"])
-        try assertChangedOnly(["formula:jq"])
+        try assertChangedOnly(["formula:jq", "formula:openssl@3"], from: Self.withDependency)
         XCTAssertEqual(app.updates.selectedIDs, ["formula:redis", "cask:iterm2"])
         XCTAssertEqual(app.history.entries.map(\.status), [.failed])
         let results = try XCTUnwrap(app.operations.progress?.selectedUpgradeResults)
         XCTAssertEqual(results.map(\.id), ["formula:jq", "formula:redis", "cask:iterm2"])
         XCTAssertEqual(results.map(\.outcome), [.updated(from: ["1.0"], to: "2.0"), .unchanged(["1.0"]), .notRun])
         XCTAssertEqual(results.last?.displayName, "iTerm2")
+        try assertOpenSSLImpact(app.operations.progress?.upgradeImpact)
         let stored = await HistoryStore(directory: harness.directory)
         XCTAssertEqual(stored.entries.first?.selectedUpgradeResults, results)
+        try assertRecentUpgrade(["failed", "1 updated", "1 unchanged", "1 not run"])
+        XCTAssertEqual(stored.entries.first?.upgradeImpact, app.operations.progress?.upgradeImpact)
         XCTAssertEqual(remaining.items.map(\.id), ["formula:redis", "cask:iterm2"])
         XCTAssertEqual(stored.entries.first?.remainingUpgrade, remaining)
 
@@ -424,6 +472,17 @@ final class SelectedUpgradeTests: XCTestCase {
         await app.upgradeSelected(try selection())
         let entries = await HistoryStore(directory: harness.directory).entries
         XCTAssertEqual(entries.map { $0.remainingUpgrade?.items.map(\.id) }, [["cask:iterm2"], ["formula:redis"]])
+        // Simulate a 1.4 receipt on disk with selection and review data but no impact field.
+        let oldURL = harness.directory.appendingPathComponent("history-1.4.json")
+        let saved = try Data(contentsOf: harness.directory.appendingPathComponent("history.json"))
+        var legacy = try XCTUnwrap(JSONSerialization.jsonObject(with: saved) as? [[String: Any]])
+        for i in legacy.indices { legacy[i].removeValue(forKey: "upgradeImpact") }
+        try JSONSerialization.data(withJSONObject: legacy).write(to: oldURL)
+        let old = await HistoryStore(fileName: oldURL.lastPathComponent, directory: harness.directory)
+        XCTAssertNil(old.persistenceError)
+        XCTAssertEqual(old.entries.map(\.remainingUpgrade), entries.map(\.remainingUpgrade))
+        XCTAssertNil(HistoryFilter().groups(in: old.entries).first?.impact)
+
         // Export keeps the pre-1.4 format. The executable and prefix stay on this Mac.
         struct Export: Decodable { let entries: [HistoryEntry] }
         let decoder = JSONDecoder()
@@ -448,6 +507,7 @@ final class SelectedUpgradeTests: XCTestCase {
                 try select("formula:jq", "formula:redis", "cask:iterm2")
                 await app.upgradeSelected(try selection())
                 XCTAssertEqual(app.history.entries.map(\.status), [.failed])
+                try assertOpenSSLImpact(app.operations.progress?.upgradeImpact)
             } else {
                 try await reviewFromHistory()
             }
@@ -456,16 +516,19 @@ final class SelectedUpgradeTests: XCTestCase {
             return
         }
 
+        try Self.withDependency.write(to: file("inventory"), atomically: true, encoding: .utf8)
         try Data().write(to: file("fail-redis"))
         try await harness.launchProcess(self)
         XCTAssertEqual(try commands(), ["upgrade|--formula|jq|redis"])
-        try assertChangedOnly(["formula:jq"])
+        try assertChangedOnly(["formula:jq", "formula:openssl@3"], from: Self.withDependency)
         try FileManager.default.removeItem(at: file("fail-redis"))
         try await harness.launchProcess(self)
         XCTAssertEqual(try commands(), ["upgrade|--formula|jq|redis", "upgrade|--formula|redis", "upgrade|--cask|iterm2"])
-        try assertChangedOnly(["formula:jq", "formula:redis", "cask:iterm2"])
+        try assertChangedOnly(["formula:jq", "formula:redis", "cask:iterm2", "formula:openssl@3"], from: Self.withDependency)
         let stored = await HistoryStore(directory: harness.directory)
         XCTAssertEqual(stored.entries.map(\.status), [.success, .success, .failed])
+        try assertOpenSSLImpact(stored.entries.last?.upgradeImpact)
+        XCTAssertEqual(stored.entries.compactMap(\.upgradeImpact).flatMap(\.changes).map(\.id), ["formula:openssl@3"])
     }
 
     func testIgnoreEndsAtNewVersionButSnoozeLastsSevenDays() async throws {
@@ -568,6 +631,11 @@ final class SelectedUpgradeTests: XCTestCase {
         let updates = reopened.environment.updates
         await updates.refresh()
         XCTAssertNotNil(reopened.environment.ignoredUpdates.persistenceError)
+        let status = StatusMenu(app: reopened.environment, showWindow: {})
+        status.menu.delegate?.menuNeedsUpdate?(status.menu)
+        let submenu = try XCTUnwrap(status.menu.item(withTitle: "Could not verify ignored updates")?.submenu)
+        submenu.delegate?.menuNeedsUpdate?(submenu)
+        XCTAssertEqual(submenu.items.map(\.title), ["Show all updates"])
         XCTAssertNil(updates.upgradeAllForConfirmation())
         updates.selectAllVisible()
         XCTAssertNil(updates.selectionForConfirmation())
@@ -645,11 +713,19 @@ final class SelectedUpgradeTests: XCTestCase {
         XCTAssertEqual(entry.selectedUpgradeResults?.map(\.outcome), [.updated(from: ["1.0"], to: "2.0"), .unchanged(["1.0"]), .notRun])
         let group = try XCTUnwrap(HistoryFilter().groups(in: app.history.entries).first)
         XCTAssertEqual(group.summary, [.updated: 1, .unchanged: 1, .notRun: 1])
+        XCTAssertEqual(group.packageCount, 3)
+        try assertOpenSSLImpact(group.impact)
+        let search = HistoryFilter(query: "OpenSSL@3")
+        let match = try XCTUnwrap(search.groups(in: app.history.entries).first)
+        try assertOpenSSLImpact(match.impact)
+        XCTAssertEqual(match.visibleCount, 0)
+        XCTAssertNil(match.receipts.first?.remaining)
+        XCTAssertTrue(HistoryFilter(outcome: .updated, query: "openssl@3").groups(in: app.history.entries).isEmpty)
         let filter = HistoryFilter(outcome: .notRun, query: "iTerm2")
         XCTAssertEqual(filter.groups(in: app.history.entries).first?.receipts.first?.results.map(\.id), ["cask:iterm2"])
         let remaining = try XCTUnwrap(entry.remainingUpgrade)
         XCTAssertEqual(remaining.items.map(\.id), ["formula:redis", "cask:iterm2"])
-        let window = try await harness.host(RootView(), settle: .milliseconds(180))
+        let window = try await harness.host(RootView(), size: CGSize(width: 1180, height: 960), settle: .milliseconds(180))
         XCTAssertTrue(try harness.snapshot(window, named: "history-remaining").hasVisibleContent)
         app.updates.filter = .casks
         app.updates.query = "redis"
@@ -665,7 +741,7 @@ final class SelectedUpgradeTests: XCTestCase {
         XCTAssertEqual(ConfirmationRequest.upgradeSelection(confirmed).commands,
                        ["brew upgrade --formula redis", "brew upgrade --cask iterm2"])
         XCTAssertEqual(try commands(), ["upgrade|--formula|jq|redis"], "review must not launch an upgrade")
-        try assertChangedOnly(["formula:jq"])
+        try assertChangedOnly(["formula:jq", "formula:openssl@3"], from: Self.withDependency)
         await app.upgradeSelected(confirmed)
         XCTAssertTrue(app.updates.selectedIDs.isEmpty)
         XCTAssertNil(app.operations.progress?.remainingUpgrade)
@@ -680,6 +756,9 @@ final class SelectedUpgradeTests: XCTestCase {
         try assertChangedOnly(["formula:jq", "cask:redis"])
         let results = try XCTUnwrap(app.operations.progress?.selectedUpgradeResults)
         XCTAssertEqual(results.map(\.outcome), [.unverified, .updated(from: ["1.0"], to: "2.0")])
+        let impact = try XCTUnwrap(app.operations.progress?.upgradeImpact)
+        XCTAssertTrue(impact.isIncomplete)
+        XCTAssertTrue(impact.changes.isEmpty)
         XCTAssertEqual(app.history.entries.last?.selectedUpgradeResults?.first?.outcome, .unverified)
         let unknown = HistoryFilter(outcome: .unverified).groups(in: app.history.entries)
         XCTAssertEqual(unknown.first?.summary, [.unverified: 1])

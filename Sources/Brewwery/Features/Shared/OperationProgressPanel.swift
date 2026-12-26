@@ -10,9 +10,11 @@ struct OperationProgressPanel: View {
     var body: some View {
         if let progress = brewwery.operations.progress {
             content(progress)
-                .confirmation($cancelRequest, isWorking: brewwery.operations.isCancelling) { _ in
-                    Task { await brewwery.operations.cancel() }
+                .confirmation($cancelRequest, isWorking: brewwery.operations.isCancelling) { request in
+                    Task { await brewwery.operations.cancel(id: request.id) }
                 }
+                .onChange(of: progress.id) { cancelRequest = nil }
+                .onChange(of: progress.status) { cancelRequest = nil }
         }
     }
 
@@ -32,6 +34,9 @@ struct OperationProgressPanel: View {
                     Text(error.friendlyMessage)
                         .font(BrewweryFont.body)
                         .foregroundStyle(progress.status == .cancelled ? BrewweryColor.accent : BrewweryColor.danger)
+                }
+                if let impact = progress.upgradeImpact {
+                    UpgradeImpactSection(impact: impact)
                 }
                 if progress.selectedUpgradeResults != nil {
                     DisclosureGroup("Last command output") {
@@ -78,6 +83,7 @@ struct OperationProgressPanel: View {
                     height: Metrics.compactControlHeight
                 ) {
                     cancelRequest = ConfirmationRequest(
+                        id: progress.id,
                         title: "Cancel this Homebrew operation?",
                         message: "Brewwery will stop the active Homebrew process. The package may require a retry or Homebrew cleanup afterward.",
                         confirmLabel: "Cancel operation"
@@ -159,6 +165,48 @@ struct SelectedUpgradeResultsList: View {
         }
     }
 
+}
+
+struct UpgradeImpactSection: View {
+    let impact: UpgradeImpact
+
+    var body: some View {
+        if !impact.changes.isEmpty || impact.isIncomplete {
+            VStack(alignment: .leading, spacing: Metrics.tightSpacing) {
+                Divider().overlay(BrewweryColor.border)
+                Text("Other detected changes")
+                    .font(BrewweryFont.panelTitle)
+                    .accessibilityAddTraits(.isHeader)
+                if !impact.changes.isEmpty {
+                    ScrollView {
+                        LazyVStack(spacing: Metrics.tightSpacing) {
+                            ForEach(impact.changes) { change in
+                                HStack(spacing: Metrics.tightSpacing) {
+                                    Text(verbatim: change.displayName)
+                                        .font(BrewweryFont.controlLabel)
+                                    BrewweryBadge.kind(change.package.kind)
+                                    Spacer(minLength: Metrics.tightSpacing)
+                                    Text(verbatim: "\(change.before.joined(separator: ", ")) → \(change.after.joined(separator: ", "))")
+                                        .font(BrewweryFont.body.monospacedDigit())
+                                        .multilineTextAlignment(.trailing)
+                                }
+                                .accessibilityElement(children: .combine)
+                            }
+                        }
+                        .padding(.horizontal, Metrics.tightSpacing)
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .frame(maxHeight: 144)
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+                if impact.isIncomplete {
+                    Text("Some installed versions could not be compared.")
+                        .font(BrewweryFont.caption)
+                        .foregroundStyle(BrewweryColor.warning)
+                }
+            }
+        }
+    }
 }
 
 extension OperationProgressPanel {

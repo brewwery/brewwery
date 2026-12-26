@@ -3,18 +3,26 @@
 Homebrew, without the terminal. A native macOS Homebrew GUI built with Swift 6, SwiftUI and
 AppKit. No Electron, Node, Rust runtime, WebView or JavaScript bridge.
 
-**Latest public release: [Brewwery 1.4.0 (build 140)](https://github.com/brewwery/brewwery/releases/tag/v1.4.0)**
-is a signed, notarized universal app for macOS 14 or later. See the
-[1.4.0 release notes](docs/release-notes/v1.4.0.md) and
-[release verification](docs/QA-1.4.0.md). Earlier changes are in the
-[changelog](CHANGELOG.md).
+**[Brewwery 1.5.0 (build 150)](https://github.com/brewwery/brewwery/releases/tag/v1.5.0)**
+is signed with Developer ID and notarized by Apple.
+See the [release notes](docs/release-notes/v1.5.0.md), [QA results](docs/QA-1.5.0.md)
+and [changelog](CHANGELOG.md).
 
 - On **Updates**, select formulae and casks and choose **Upgrade selected**. Review the
   named commands before confirming. Pinned packages are excluded; Homebrew may still
   update dependencies and installed dependents. The progress panel and History show
-  what happened to each package, including any that didn't run.
-- Cleanup, selected upgrades and Brewfile installs check that the Homebrew installation
-  hasn't changed since review. An incomplete Brewfile comparison blocks installation.
+  what happened to each package, including any that didn't run. **Other detected
+  changes** lists version changes outside the selection without adding those packages
+  to **Review remaining**.
+- **Cleanup > Scan disk usage** measures Cellar, Caskroom and the Homebrew cache
+  on demand. The five largest packages and the estimated cleanup savings are
+  separate. A scan never deletes files. Cleanup checks the preview again before
+  deleting anything and requires a new confirmation if the plan changes.
+- The **menu bar** shows updates, live progress, services and recent activity.
+  Open a row to see details in Brewwery. Opening the menu never runs Homebrew.
+- Dashboard startup reuses a single version check for a custom path. Before making
+  changes Brewwery checks the selected Homebrew installation again. An incomplete
+  Brewfile comparison blocks installation.
 - If Brewwery closes during a change started in 1.2.0 or later, reopening shows whether Homebrew
   is still running. Once it stops, refresh the affected data or preview cleanup again.
   An unknown result is marked **Interrupted** in History, never retried or rolled back.
@@ -77,7 +85,7 @@ open dist/Brewwery.app
 For an isolated first-launch/restart check of that exact bundle:
 
 ```bash
-dist/Brewwery.app/Contents/MacOS/Brewwery --qa-profile clean-140 -ApplePersistenceIgnoreState YES
+dist/Brewwery.app/Contents/MacOS/Brewwery --qa-profile clean-150 -ApplePersistenceIgnoreState YES
 ```
 
 Use a new profile name for each clean-install pass. QA profiles keep Favorites/History in
@@ -128,9 +136,9 @@ URL, byte length and EdDSA signature against the bundle's public key. Then:
 
 1. upload `dist/appcast/Brewwery-<version>.dmg` to the GitHub release for the matching source tag;
 2. download that public file and compare its SHA-256 with the signed local artifact;
-3. deploy the matching website version, DMG and appcast together, publishing the feed at
-   the `SUFeedURL` in `Packaging/Info.plist` only after the enclosure is reachable;
-4. check the public feed and download, then separately test Sparkle installation/relaunch.
+3. deploy and verify the matching website, DMG and docs while the old feed remains live;
+4. publish the feed at the `SUFeedURL` in `Packaging/Info.plist` only after verifying the
+   public enclosure, then check the feed and test Sparkle installation/relaunch separately.
 
 Pass `--site-public "<website>/public"` to also copy the DMG to `download/brewwery.dmg` and the
 appcast to `appcast.xml` in the website, ready to deploy.
@@ -250,6 +258,8 @@ to both the project license and Sparkle's bundled third-party notices.
 
 ## Documentation
 
+* [1.5.0 release QA](docs/QA-1.5.0.md) - upgrade impact, disk usage, menu bar and upgrading from 1.4.0
+* [Startup measurements](docs/QA-startup.md) - command counts and time to Dashboard data
 * [1.4.0 release QA](docs/QA-1.4.0.md) - Smart Updates, notifications, localization and upgrading from 1.3.0
 * [1.3.0 release QA](docs/QA-1.3.0.md) - installation safety, partial upgrades, public downloads and Sparkle discovery
 * [1.1.1 local QA](docs/QA-1.1.1.md) - verified results and remaining manual checks

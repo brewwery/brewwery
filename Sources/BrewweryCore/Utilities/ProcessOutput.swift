@@ -29,6 +29,7 @@ extension ProcessOutput {
         timeoutSeconds: Double = 10,
         maximumBytes: Int = 1_000_000
     ) throws(BrewweryError) -> ProcessOutput {
+        guard !Task.isCancelled else { throw .unknown(CancellationError()) }
         let child = try ChildProcess.spawn(
             executablePath: executablePath,
             arguments: arguments,
@@ -48,9 +49,14 @@ extension ProcessOutput {
             errorData = PipeReader.capture(child.standardError, limit: maximumBytes) { child.signalGroup(SIGKILL) }
         }
         DispatchQueue.global().async(group: group) { status = child.waitForExitBlocking() }
-        if group.wait(timeout: .now() + timeoutSeconds) == .timedOut {
+        // A scan can be cancelled while the detector is inside a synchronous probe.
+        // Wake only for long probes; successful short ones return immediately.
+        let deadline = DispatchTime.now() + timeoutSeconds
+        while group.wait(timeout: min(deadline, .now() + .milliseconds(50))) == .timedOut {
+            guard Task.isCancelled || DispatchTime.now() >= deadline else { continue }
             child.signalGroup(SIGKILL)
             group.wait()
+            if Task.isCancelled { throw .unknown(CancellationError()) }
             throw BrewweryError(code: .operationTimeout, message: "Homebrew path validation timed out.")
         }
         guard !outputData.exceededLimit, !errorData.exceededLimit else {

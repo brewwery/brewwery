@@ -10,7 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var environment: AppEnvironment?
     private var statusItem: NSStatusItem?
     private var badgeTask: Task<Void, Never>?
-    private var updatesMenuItem: NSMenuItem?
+    private var statusMenu: StatusMenu?
     private var keyMonitor: Any?
     private var aboutPanelOptions: [NSApplication.AboutPanelOptionKey: Any] = [:]
     private var terminationTask: Task<Void, Never>?
@@ -52,7 +52,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard self.environment == nil else { return }
         self.environment = environment
 
-        installStatusItem()
+        installStatusItem(for: environment)
         installWindowCenteringShortcut()
         startBackgroundOutdatedRefresh()
         observeOutdatedCount()
@@ -169,52 +169,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: - Menu bar status item
 
-    /// `tray.ts` — a template-image status item with the same five entries.
-    private func installStatusItem() {
+    private func installStatusItem(for environment: AppEnvironment) {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.image = AppAssets.menuBarIcon
         item.button?.image?.isTemplate = true
         item.button?.toolTip = AppInfo.name
 
-        let menu = NSMenu()
-        menu.addItem(menuItem(String(localized: "Open Brewwery"), page: nil))
-        let updates = menuItem(Self.updatesMenuTitle(count: environment?.updates.count ?? 0), page: .updates)
-        updatesMenuItem = updates
-        menu.addItem(updates)
-        menu.addItem(menuItem(String(localized: "Run doctor"), page: .doctor))
-        menu.addItem(menuItem(String(localized: "Settings"), page: .settings))
-        let report = NSMenuItem(title: String(localized: "Report a problem…"), action: #selector(reportFromStatusItem), keyEquivalent: "")
-        report.target = self
-        menu.addItem(report)
-        menu.addItem(.separator())
-        // A custom selector rather than `terminate:`: macOS attaches a symbol to menu items that
-        // use the standard quit action, and the status menu is text-only.
-        let quit = NSMenuItem(title: String(localized: "Quit"), action: #selector(quitFromStatusItem), keyEquivalent: "")
-        quit.target = self
-        menu.addItem(quit)
-
-        item.menu = menu
+        let controller = StatusMenu(app: environment) { [weak self] in
+            NSApp.activate(ignoringOtherApps: true)
+            self?.openWindow?(id: "main")
+        }
+        item.menu = controller.menu
+        statusMenu = controller
         statusItem = item
-    }
-
-    private func menuItem(_ title: String, page: Page?) -> NSMenuItem {
-        let item = NSMenuItem(title: title, action: #selector(handleStatusItem(_:)), keyEquivalent: "")
-        item.target = self
-        item.representedObject = page?.rawValue
-        return item
-    }
-
-    @objc private func reportFromStatusItem() {
-        presentMainWindow(page: nil)
-        environment?.reportProblem()
-    }
-
-    @objc private func quitFromStatusItem() {
-        NSApp.terminate(nil)
-    }
-
-    @objc private func handleStatusItem(_ sender: NSMenuItem) {
-        presentMainWindow(page: (sender.representedObject as? String).flatMap(Page.init))
     }
 
     // MARK: - Outdated count
@@ -247,8 +214,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         openWindow?(id: "main")
     }
 
-    /// Mirrors the count into the Dock and the menu bar whenever it — or the preference
-    /// that hides it — changes. Observation re-arms after every change.
+    /// The Dock is always visible. The status menu reads the same model on demand.
     private func observeOutdatedCount() {
         withObservationTracking {
             applyOutdatedCount()
@@ -261,17 +227,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let environment else { return }
         let count = environment.updates.count
         NSApp.dockTile.badgeLabel = Self.badgeLabel(count: count, enabled: environment.settings.showDockBadge)
-        updatesMenuItem?.title = Self.updatesMenuTitle(count: count)
     }
 
     /// Pure so the rule — hidden when disabled, hidden at zero — can be tested without a Dock.
     static func badgeLabel(count: Int, enabled: Bool) -> String? {
         guard enabled, count > 0 else { return nil }
         return String(count)
-    }
-
-    static func updatesMenuTitle(count: Int) -> String {
-        count > 0 ? String(localized: "Check for updates (\(count))") : String(localized: "Check for updates")
     }
 }
 

@@ -47,6 +47,8 @@ final class UpdatesModel {
     private(set) var isLoading = true
     private(set) var error: BrewweryError?
     private(set) var lastChecked: Date?
+    /// Silent failures preserve the last good counts, but not actionable menu rows.
+    private(set) var lastReadFailed = false
     private(set) var selectedIDs = Set<OutdatedPackage.ID>()
     var filter: Filter = .all { didSet { trimSelection() } }
     var query = "" { didSet { trimSelection() } }
@@ -175,6 +177,7 @@ final class UpdatesModel {
         updates = []
         error = nil
         lastChecked = nil
+        lastReadFailed = false
         isLoading = false
     }
 
@@ -228,11 +231,11 @@ final class UpdatesModel {
     /// reading should not flash a skeleton at every check. Background notifications
     /// must distinguish a successful read from the last good data kept on screen.
     @discardableResult
-    func refresh(silently: Bool = false) async -> Bool {
-        await reload(silently: silently)
+    func refresh(silently: Bool = false, source: Result<HomebrewInstallation, BrewweryError>? = nil) async -> Bool {
+        await reload(silently: silently, initialSource: source)
     }
 
-    private func reload(silently: Bool) async -> Bool {
+    private func reload(silently: Bool, initialSource: Result<HomebrewInstallation, BrewweryError>? = nil) async -> Bool {
         refreshGeneration += 1
         let generation = refreshGeneration
         if !silently { isLoading = true }
@@ -242,7 +245,9 @@ final class UpdatesModel {
         defer { if generation == refreshGeneration { isLoading = false } }
 
         do {
-            let source = try await client.detector.installation()
+            let source: HomebrewInstallation
+            if let initialSource { source = try initialSource.get() }
+            else { source = try await client.detector.installation() }
             let fresh = try await HomebrewInstallation.$expected.withValue(source) {
                 try await client.outdated()
             }
@@ -258,10 +263,12 @@ final class UpdatesModel {
             reviewItems?.formIntersection(availableUpdates)
             trimSelection()
             lastChecked = Date()
+            lastReadFailed = false
             return true
         } catch {
             guard generation == refreshGeneration else { return false }
             let failure = BrewweryError.unknown(error)
+            lastReadFailed = true
             if !silently || lastChecked == nil { self.error = failure }
             Log.updates.notice("Background outdated check failed: \(failure.code.rawValue, privacy: .public)")
             return false

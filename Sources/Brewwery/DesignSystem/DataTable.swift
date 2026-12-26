@@ -43,6 +43,8 @@ struct BrewweryTable<Item: Identifiable & Hashable>: View {
     var maxHeight: CGFloat?
     /// Tables with native checkboxes let the control handle clicks; keyboard activation still works.
     var activatesOnRowClick = true
+    /// A navigation request selects and reveals a row, without activating its actions.
+    var requestedSelection: Binding<Item.ID?>?
     var onActivate: (Item) -> Void
 
     @State private var selection: Item.ID?
@@ -94,6 +96,11 @@ struct BrewweryTable<Item: Identifiable & Hashable>: View {
             // Draw focus inside the table border, even before the first arrow key selects a row.
             .focusEffectDisabled()
             .focused($isFocused)
+            .onChange(of: requestedSelection?.wrappedValue, initial: true) { _, id in
+                guard let id else { return }
+                requestedSelection?.wrappedValue = nil
+                _ = apply(items.firstIndex { $0.id == id }, proxy: proxy)
+            }
             .onKeyPress(.upArrow) { move(by: -1, proxy: proxy) }
             .onKeyPress(.downArrow) { move(by: 1, proxy: proxy) }
             .onKeyPress(.home) { moveTo(0, proxy: proxy) }

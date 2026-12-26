@@ -97,6 +97,11 @@ extension AppEnvironment {
 
     private func runSelection(_ selection: UpgradeSelection) async {
         let admitted = await operations.withUpgradeSelection { id in
+            // Read both kinds from the confirmed installation, not the UI cache. Keep the
+            // outdated/pin check last so a slow inventory read cannot stale the confirmation.
+            async let formulae = try? self.client.installedFormulae()
+            async let casks = try? self.client.installedCasks()
+            let before: UpgradeImpact.Inventory = await (formulae, casks)
             guard await self.updates.revalidate(selection) else {
                 self.state.show(Toast(tone: .info, title: "Selection could not be verified",
                                       description: "Review the updated list before trying again."))
@@ -127,10 +132,10 @@ extension AppEnvironment {
             // A failing command can already have upgraded some names. Read the actual state once.
             let inventory = await self.invalidateAfterPackageChange()
             self.operations.finishUpgradeSelection(id, installation: selection.installation, items: selection.items,
-                                                  formulae: inventory.formulae, casks: inventory.casks)
+                                                  before: before, after: inventory)
             if let lastReceipt, let progress = self.operations.progress, let results = progress.selectedUpgradeResults {
                 self.history.recordUpgradeResults(results, selectionID: id, commands: receipts, last: lastReceipt,
-                                                  remaining: progress.remainingUpgrade)
+                                                  remaining: progress.remainingUpgrade, impact: progress.upgradeImpact)
                 _ = await self.history.flushPersistence()
             }
         }
@@ -148,6 +153,7 @@ extension AppEnvironment {
         let id = UUID()
         switch await updates.updateMetadata(historyID: id) {
         case .success(let output):
+            cleanup.invalidate()
             await recordMutation(id,
                 HistoryEntry(
                     kind: .brewUpdate,
@@ -159,17 +165,22 @@ extension AppEnvironment {
                 )
             )
             homebrewCheckPhase = .readingPackages
+            async let info: Void = system.load()
             await updates.refresh()
+            await info
         case .failure(let error):
             if error.code != .operationInProgress {
+                // Even an interrupted update may have changed the set of removable files.
+                cleanup.invalidate()
                 homebrewCheckPhase = .readingPackages
-                await updates.refresh()
+                _ = await Task { await updates.refresh() }.value
             }
             await recordMutation(id,
                 HistoryEntry(
                     kind: .brewUpdate,
-                    status: .failed,
-                    title: String(localized: "Failed to update Homebrew metadata"),
+                    status: error.code == .operationCancelled ? .cancelled : .failed,
+                    title: error.code == .operationCancelled ? String(localized: "Operation cancelled")
+                        : String(localized: "Failed to update Homebrew metadata"),
                     command: "brew update",
                     stderr: error.raw,
                     error: error
@@ -231,17 +242,22 @@ extension AppEnvironment {
 
     // MARK: - Cleanup
 
-    func runCleanup(previewID: UUID? = nil) async {
-        guard let source = cleanup.takePreviewForRun(previewID ?? cleanup.previewID) else { return }
-        await HomebrewInstallation.$expected.withValue(source) {
-            await runConfirmedCleanup()
+    func runCleanup(previewID: UUID) async {
+        guard let approved = cleanup.takePreviewForRun(previewID) else { return }
+        await HomebrewInstallation.$expected.withValue(approved.installation) {
+            await runConfirmedCleanup(approved.preview, previewID: previewID)
         }
     }
 
-    private func runConfirmedCleanup() async {
+    private func runConfirmedCleanup(_ approved: CleanupPreview, previewID: UUID) async {
         let id = UUID()
         do {
-            let outcome = try await operations.run(.cleanup, kind: .cleanup, historyID: id)
+            let outcome = try await operations.run(.cleanup, kind: .cleanup, historyID: id) { () async throws(BrewweryError) in
+                let fresh = try await self.client.cleanupPreview()
+                guard self.cleanup.previewID == previewID, fresh == approved else {
+                    throw BrewweryError(code: .cleanupPreviewChanged, message: "Cleanup preview changed.")
+                }
+            }
 
             switch outcome {
             case .completed(let stdout, let stderr):
@@ -291,7 +307,9 @@ extension AppEnvironment {
                 )
             }
         } catch {
+            guard cleanup.previewID == previewID else { return }
             cleanup.applyFailure(error)
+            if error.code == .cleanupPreviewChanged || error.code == .cleanupPreviewFailed { return }
             record(
                 HistoryEntry(
                     kind: .cleanup,
@@ -401,9 +419,9 @@ extension AppEnvironment {
                 default: "Brewfile install failed"
                 }
             },
-            preflight: {
-                guard self.brewfile.comparison == confirmed, !self.brewfile.isWorking else { return false }
-                return await self.brewfile.check() == confirmed && !self.brewfile.isWorking
+            preflight: { () async throws(BrewweryError) in
+                guard self.brewfile.comparison == confirmed, !self.brewfile.isWorking,
+                      await self.brewfile.check() == confirmed, !self.brewfile.isWorking else { throw .brewfileChanged }
             }
         )
 

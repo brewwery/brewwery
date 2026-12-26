@@ -25,11 +25,46 @@ public actor HomebrewDetector {
 
     private var customPath: String?
     private var automaticPath: String?
+    /// Identity behind the app's displayed data. A failed initial probe must not
+    /// silently authorize a later installation. Standalone clients have no UI session.
+    private var selection: Result<HomebrewInstallation, BrewweryError>?
     /// The fixed locations probed after the custom path. Injectable so an Intel-only layout
     /// or a Mac without Homebrew can be reproduced on any machine.
     private let candidatePaths: [String]
     /// Environment used for the `PATH` lookup and for probing executables.
     private let environment: [String: String]
+
+    // Other tasks (Settings, operations) must not share a launch's --version probe.
+    @TaskLocal private static var startupID: UUID?
+    private var startup: StartupProbe?
+
+    private struct StartupProbe {
+        let id = UUID()
+        let validation: BrewPathValidationResult
+        let file: ExecutableIdentity?
+    }
+
+    private struct ExecutableIdentity: Equatable, Sendable {
+        let resolved: String
+        let device: dev_t
+        let inode: ino_t
+        let size: off_t
+        let modifiedSeconds, modifiedNanos, changedSeconds, changedNanos: Int
+
+        init?(_ path: String) {
+            var info = stat()
+            guard path.hasPrefix("/"), stat(path, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
+                  FileManager.default.isExecutableFile(atPath: path) else { return nil }
+            resolved = URL(fileURLWithPath: path).resolvingSymlinksInPath().path
+            device = info.st_dev
+            inode = info.st_ino
+            size = info.st_size
+            modifiedSeconds = info.st_mtimespec.tv_sec
+            modifiedNanos = info.st_mtimespec.tv_nsec
+            changedSeconds = info.st_ctimespec.tv_sec
+            changedNanos = info.st_ctimespec.tv_nsec
+        }
+    }
 
     public init(
         customPath: String? = nil,
@@ -71,25 +106,68 @@ public actor HomebrewDetector {
         return validation
     }
 
+    /// Share only the validation of the saved path, never a prefix or a mutation approval.
+    public func withStartupReads(
+        _ storedPath: String?, perform: @Sendable (BrewPathValidationResult?) async -> Void
+    ) async {
+        // Capture identity before probing so a replacement cannot inherit the result.
+        let file = storedPath.flatMap { ExecutableIdentity($0.trimmed) }
+        guard let validation = applyStoredCustomPath(storedPath) else { return await perform(nil) }
+        let probe = StartupProbe(validation: validation, file: file)
+        startup = probe
+        defer { if startup?.id == probe.id { startup = nil } }
+        await Self.$startupID.withValue(probe.id) { await perform(validation) }
+    }
+
+    private var currentProbe: StartupProbe? {
+        guard let startup, startup.id == Self.startupID else { return nil }
+        return startup
+    }
+
     public func detect() -> BrewDetectionResult {
+        detectWithVersion().detection
+    }
+
+    func detectWithVersion() -> (detection: BrewDetectionResult, version: String?) {
         let checkedPaths = checkedPaths()
+        if case .success(let selected) = selection,
+           let path = customPath ?? automaticPath {
+            let url = URL(fileURLWithPath: path).standardizedFileURL
+            guard selected.executable == url.path,
+                  selected.resolvedExecutable == url.resolvingSymlinksInPath().path else {
+                return (BrewDetectionResult(found: false, path: nil, checkedPaths: checkedPaths, error: .homebrewChanged), nil)
+            }
+        }
         let path: String?
-        if customPath != nil {
-            path = validatedCustomPath()
+        let version: String?
+        if let probe = currentProbe {
+            guard probe.validation.valid, let file = probe.file, let customPath,
+                  customPath == probe.validation.path, ExecutableIdentity(customPath) == file else {
+                return (BrewDetectionResult(found: false, path: nil, checkedPaths: checkedPaths, error: .homebrewChanged), nil)
+            }
+            path = customPath
+            version = probe.validation.version
+        } else if let customPath {
+            let validation = Self.validate(path: customPath)
+            path = validation.valid ? validation.path : nil
+            version = validation.version
         } else if let automaticPath {
             path = FileManager.default.isExecutableFile(atPath: automaticPath) ? automaticPath : nil
+            version = nil
         } else {
             path = firstExistingCandidate() ?? pathFromWhich()
             automaticPath = path
+            version = nil
         }
         let found = path != nil
 
-        return BrewDetectionResult(
+        let detection = BrewDetectionResult(
             found: found,
             path: path,
             checkedPaths: checkedPaths,
             error: found ? nil : (customPath != nil || automaticPath != nil ? .homebrewChanged : .homebrewNotFound)
         )
+        return (detection, version)
     }
 
     /// The executable to run, without falling through to a different installation.
@@ -99,27 +177,41 @@ public actor HomebrewDetector {
         return URL(fileURLWithPath: path)
     }
 
-    public func installation() throws(BrewweryError) -> HomebrewInstallation {
+    /// Called before loading the initial inventory and after an explicit Settings change.
+    /// Reopening a window or refreshing Updates cannot switch an existing selection.
+    public func selectInstallation(reset: Bool = false) -> Result<HomebrewInstallation, BrewweryError> {
+        if reset { selection = nil }
+        if case .failure = selection { selection = nil }
+        let result: Result<HomebrewInstallation, BrewweryError>
+        do { result = .success(try installation()) }
+        catch { result = .failure(error) }
+        if selection == nil { selection = result }
+        return result
+    }
+
+    public func installation(forMutation: Bool = false) throws(BrewweryError) -> HomebrewInstallation {
+        guard !Task.isCancelled else { throw .unknown(CancellationError()) }
+        let selected = try selection?.get()
         // Homebrew derives its prefix from the invocation path, which can be a symlink on Intel.
         let executable = try executableURL().standardizedFileURL.path
-        let resolved = URL(fileURLWithPath: executable).resolvingSymlinksInPath().path
+        guard let file = ExecutableIdentity(executable) else { throw .homebrewChanged }
         if let expected = HomebrewInstallation.expected,
-           expected.executable != executable || expected.resolvedExecutable != resolved { throw .homebrewChanged }
+           expected.executable != executable || expected.resolvedExecutable != file.resolved { throw .homebrewChanged }
+        // Even a mutation nested in the launch task must get a fresh probe.
+        if forMutation, currentProbe != nil, !Self.validate(path: executable).valid { throw .homebrewChanged }
+        guard !Task.isCancelled else { throw .unknown(CancellationError()) }
         guard let probe = try? ProcessOutput.capture(executablePath: executable, arguments: ["--prefix"],
                                                       environment: HomebrewEnvironment.values()),
-              probe.success, probe.stdout.hasPrefix("/"), !probe.stdout.contains("\n") else { throw .homebrewChanged }
-        let actual = HomebrewInstallation(executable: executable, resolvedExecutable: resolved,
+              probe.success, probe.stdout.hasPrefix("/"), !probe.stdout.contains("\n"),
+              ExecutableIdentity(executable) == file else { throw .homebrewChanged }
+        let actual = HomebrewInstallation(executable: executable, resolvedExecutable: file.resolved,
                                           prefix: URL(fileURLWithPath: probe.stdout).resolvingSymlinksInPath().path)
+        if let selected, actual != selected { throw .homebrewChanged }
         if let expected = HomebrewInstallation.expected, actual != expected { throw .homebrewChanged }
         return actual
     }
 
     // MARK: - Internals
-
-    private func validatedCustomPath() -> String? {
-        guard let customPath else { return nil }
-        return Self.validate(path: customPath).valid ? customPath : nil
-    }
 
     /// `checked_paths()` — the custom path is prepended when it is not already a standard
     /// location, and the literal `"PATH"` marks the final fallback.

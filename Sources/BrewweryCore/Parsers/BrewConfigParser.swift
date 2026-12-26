@@ -7,8 +7,10 @@ public enum BrewConfigParser {
         configOutput: String?,
         versionOutput: String?
     ) -> BrewInfo {
-        let pairs = configOutput.map(KeyValueParser.parse) ?? []
+        makeInfo(path: path, pairs: configOutput.map(KeyValueParser.parse) ?? [], versionOutput: versionOutput)
+    }
 
+    static func makeInfo(path: String, pairs: [(key: String, value: String)], versionOutput: String?) -> BrewInfo {
         let version = KeyValueParser.value(for: "HOMEBREW_VERSION", in: pairs)
             ?? versionOutput?.split(separator: "\n", omittingEmptySubsequences: false).first.map(String.init)
             ?? "unknown"
