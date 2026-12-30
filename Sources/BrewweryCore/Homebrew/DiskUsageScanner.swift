@@ -1,22 +1,6 @@
 import Darwin
 import Foundation
 
-public struct DiskUsage: Sendable {
-    public struct Package: Identifiable, Sendable {
-        public let reference: PackageReference
-        public let bytes: Int64
-        public var id: String { reference.id }
-    }
-
-    public let installation: HomebrewInstallation
-    public let cellar: Int64
-    public let caskroom: Int64
-    public let cache: Int64
-    public var total: Int64 { cellar + caskroom + cache }
-    public let largest: [Package]
-    public var estimatedCleanup: String?
-}
-
 /// One worker per request. Walking a large Cellar must not occupy either the UI or
 /// the shared Homebrew client. Only read file metadata, never open package contents.
 actor DiskUsageScanner {
@@ -29,7 +13,7 @@ actor DiskUsageScanner {
     private var packages = [PackageReference: Int64]()
 
     func scan(source: HomebrewInstallation, cellar: String, caskroom: String, cache: String,
-              configuredCache: String?) throws -> DiskUsage {
+              configuredCache: String?, installedInfo: @Sendable () async throws -> String) async throws -> DiskUsage {
         let prefix = URL(fileURLWithPath: source.prefix, isDirectory: true)
         let bin = URL(fileURLWithPath: source.resolvedExecutable).deletingLastPathComponent()
         let repository = bin.lastPathComponent == "bin" ? bin.deletingLastPathComponent() : prefix
@@ -48,11 +32,19 @@ actor DiskUsageScanner {
         let cellarBytes = try measure(formulae, kind: .formula)
         let caskBytes = try measure(casks, kind: .cask)
         let cacheBytes = try measure(downloads, kind: nil)
-        let largest = packages.sorted {
-            $0.value == $1.value ? $0.key.id < $1.key.id : $0.value > $1.value
-        }.prefix(5).map { DiskUsage.Package(reference: $0.key, bytes: $0.value) }
-        return DiskUsage(installation: source, cellar: cellarBytes, caskroom: caskBytes,
-                         cache: cacheBytes, largest: largest)
+        try Task.checkCancellation()
+        let info: String?
+        do {
+            info = packages.isEmpty ? nil : try await installedInfo()
+        } catch let error as BrewweryError where error.code == .homebrewChanged || error.code == .operationCancelled {
+            throw error
+        } catch {
+            // Inventory is optional; a failed read must not erase measured sizes.
+            info = nil
+        }
+        try Task.checkCancellation()
+        return try DiskUsage(installation: source, cellar: cellarBytes, caskroom: caskBytes,
+                             cache: cacheBytes, sizes: packages, installedJSON: info)
     }
 
     private func contains(_ directory: URL, _ path: URL) -> Bool {
@@ -94,8 +86,9 @@ actor DiskUsageScanner {
             }
             let type = info.st_mode & S_IFMT
             if entries.level == 1 {
-                package = type == S_IFDIR && !url.lastPathComponent.hasPrefix(".")
+                package = type == S_IFDIR && info.st_dev == folder.st_dev && !url.lastPathComponent.hasPrefix(".")
                     ? kind.map { PackageReference(name: url.lastPathComponent, kind: $0) } : nil
+                if let package { packages[package] = 0 }
             }
             // DirectoryEnumerator does not descend into symlinks. Skip mounted trees too.
             if type == S_IFDIR && info.st_dev != folder.st_dev { entries.skipDescendants() }

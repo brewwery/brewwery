@@ -30,11 +30,24 @@ public struct MutationJournal: Sendable {
 
     public func inspect() -> MutationRecovery {
         do {
-            guard let lock = try lock() else { return .busy }
+            guard let lock = try lock(shared: true) else { return .busy }
             defer { try? lock.close() }
             guard let entry = try load() else { return .none }
             return try isAlive(entry) ? .running(entry) : .needsReview(entry)
         } catch { return .unavailable }
+    }
+
+    /// Keep writers out for the entire observation, not just while inspecting
+    /// the journal. A pending record may belong to a still-running orphan.
+    func reserveSnapshot() throws -> FileHandle {
+        guard let lock = try lock(shared: true) else { throw BrewweryError.operationInProgress }
+        do {
+            guard try load() == nil else { throw BrewweryError.recoveryRequired }
+            return lock
+        } catch {
+            try? lock.close()
+            throw error
+        }
     }
 
     public func acknowledge(_ id: UUID) throws {
@@ -94,13 +107,13 @@ public struct MutationJournal: Sendable {
         return (child, Lease(id: id, lock: lock, record: recordURL))
     }
 
-    private func lock() throws -> FileHandle? {
+    private func lock(shared: Bool = false) throws -> FileHandle? {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
                                                 attributes: [.posixPermissions: 0o700])
         let fd = open(directory.appendingPathComponent("operation.lock").path,
                       O_CREAT | O_RDWR | O_NOFOLLOW | O_CLOEXEC, 0o600)
         guard fd >= 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
-        guard flock(fd, LOCK_EX | LOCK_NB) == 0 else {
+        guard flock(fd, (shared ? LOCK_SH : LOCK_EX) | LOCK_NB) == 0 else {
             let code = errno
             close(fd)
             if code == EWOULDBLOCK { return nil }

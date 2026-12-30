@@ -35,6 +35,11 @@ final class ServicesModel {
     }
 
     func refresh() async {
+        _ = await refreshSnapshot()
+    }
+
+    /// Unlike the display cache, a failed or superseded read is never evidence of a transition.
+    func refreshSnapshot() async -> [BrewService]? {
         generation += 1
         let request = generation
         isLoading = true
@@ -43,11 +48,13 @@ final class ServicesModel {
 
         do {
             let fresh = try await client.services()
-            guard generation == request else { return }
+            guard generation == request else { return nil }
             services = fresh
             lastChecked = Date()
+            return fresh
         } catch {
             if generation == request { self.error = error }
+            return nil
         }
     }
 }

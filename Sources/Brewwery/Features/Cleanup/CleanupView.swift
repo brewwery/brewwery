@@ -12,10 +12,13 @@ struct CleanupView: View {
     private var isRunning: Bool { brewwery.operations.isRunning }
 
     var body: some View {
+        @Bindable var model = model
         PageScrollView {
             PageHeader(
                 title: "Cleanup",
-                subtitle: "Preview removable Homebrew caches and old versions before running cleanup."
+                subtitle: "Preview removable Homebrew caches and old versions before running cleanup.",
+                filter: model.diskUsage?.packages.isEmpty == false ? $model.packageFilter : nil,
+                filterPlaceholder: "Filter packages..."
             ) {
                 ActionButton(title: "Preview cleanup", systemImage: "arrow.clockwise") {
                     Task { await model.loadPreview() }

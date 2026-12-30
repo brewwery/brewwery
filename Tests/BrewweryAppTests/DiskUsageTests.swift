@@ -41,6 +41,154 @@ final class DiskUsageTests: XCTestCase {
         }
     }
 
+    private func writePackage(_ path: String, bytes: Int, in fake: FakeBrew) throws {
+        let folder = fake.directory.appendingPathComponent(path)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data(repeating: 0xA5, count: bytes).write(to: folder.appendingPathComponent("binary"))
+    }
+
+    func testSharedDependenciesCountOnceAcrossInstalledPackagesAndVersions() async throws {
+        let harness = try await fixture(#"""
+        if [ "$*" = "info --installed --json=v2" ]; then
+          echo '{"formulae":[
+            {"name":"jq","dependencies":["libevent","openssl@3"],"build_dependencies":["tool"]},
+            {"name":"libevent","dependencies":["vendor/tap/openssl@3"]},
+            {"name":"redis","dependencies":["tool"],"installed":[
+              {"runtime_dependencies":[{"full_name":"openssl@3"}]},
+              {"runtime_dependencies":[{"full_name":"vendor/tap/openssl@3"}]}]},
+            {"name":"openssl@3","full_name":"vendor/tap/openssl@3","dependencies":[]},
+            {"name":"tool","dependencies":[]}],
+            "casks":[{"token":"iterm2","depends_on":{"formula":["openssl@3"]}},
+                     {"token":"redis","depends_on":{}}]}'
+          exit 0
+        fi
+        """#)
+        let mib = 1_048_576
+        let fake = harness.fake
+        let model = harness.environment.cleanup
+        for (path, count) in ["Cellar/jq/1": 2, "Cellar/redis/1": 1, "Cellar/redis/2": 3,
+                              "Cellar/libevent/1": 1, "Cellar/openssl@3/3": 8, "Cellar/tool/1": 1,
+                              "Caskroom/iterm2/1": 5, "Caskroom/redis/1": 3, "Cache/downloads": 2] {
+            try writePackage(path, bytes: count * mib, in: fake)
+        }
+        try FileManager.default.linkItem(at: fake.directory.appendingPathComponent("Cellar/openssl@3/3/binary"),
+                                        to: fake.directory.appendingPathComponent("Cellar/openssl@3/3/link"))
+        await harness.environment.prepare()
+        let startup = try calls(fake)
+        XCTAssertFalse(startup.contains("info --installed --json=v2"))
+        model.startScan()
+        try await waitFor { !model.isScanning }
+        let disk = try XCTUnwrap(model.diskUsage)
+        let rows = Dictionary(uniqueKeysWithValues: disk.packages.map { ($0.id, $0) })
+        XCTAssertEqual(rows.count, 7)
+        XCTAssertEqual(disk.total, Int64(26 * mib))
+        XCTAssertEqual(disk.packages.reduce(0) { $0 + $1.bytes }, disk.cellar + disk.caskroom)
+        let jq = try XCTUnwrap(rows["formula:jq"])
+        let redis = try XCTUnwrap(rows["formula:redis"])
+        let ssl = try XCTUnwrap(rows["formula:openssl@3"])
+        let iterm = try XCTUnwrap(rows["cask:iterm2"])
+        XCTAssertEqual(jq.bytes, Int64(2 * mib))
+        XCTAssertEqual(jq.dependencyBytes, Int64(9 * mib))
+        XCTAssertEqual(jq.total, Int64(11 * mib))
+        XCTAssertEqual(redis.bytes, Int64(4 * mib))
+        XCTAssertEqual(redis.total, Int64(12 * mib))
+        XCTAssertEqual(rows["cask:redis"]?.dependencyBytes, 0)
+        XCTAssertEqual(iterm.total, Int64(13 * mib))
+
+        model.selectedPackages = [jq.reference, redis.reference]
+        let combined = disk.footprint(for: model.selectedPackages)
+        XCTAssertEqual(combined.bytes, Int64(6 * mib))
+        XCTAssertEqual(combined.dependencies.map(\.id), ["formula:openssl@3", "formula:libevent"])
+        XCTAssertEqual(combined.shared, [ssl.reference])
+        XCTAssertEqual(combined.dependencyBytes, Int64(9 * mib))
+        XCTAssertEqual(combined.total, Int64(15 * mib), "not 23 MiB: OpenSSL is shared")
+        harness.environment.state.select(.cleanup)
+        let window = try await harness.host(RootView(), size: CGSize(width: 1180, height: 980),
+                                            settle: .milliseconds(180))
+        XCTAssertTrue(try harness.snapshot(window, named: "disk-shared").hasVisibleContent)
+        window.contentView = nil
+        model.packageFilter = "redis"
+        let compact = try await harness.host(RootView(), size: Metrics.minimumWindowSize, appearance: .aqua,
+                                             settle: .milliseconds(150))
+        XCTAssertTrue(try harness.snapshot(compact, named: "disk-filtered").hasVisibleContent)
+        compact.contentView = nil
+        XCTAssertEqual(disk.footprint(for: model.selectedPackages).total, combined.total)
+        let mixed = disk.footprint(for: [jq.reference, redis.reference, iterm.reference, ssl.reference])
+        XCTAssertEqual(mixed.bytes, Int64(19 * mib))
+        XCTAssertEqual(mixed.dependencies.map(\.id), ["formula:libevent"])
+        XCTAssertEqual(mixed.total, Int64(20 * mib), "a selected dependency counts only as a package")
+        XCTAssertEqual(disk.footprint(for: Set(disk.packages.map(\.reference))).total, Int64(24 * mib))
+        XCTAssertEqual(try calls(fake).dropFirst(startup.count),
+                       ["--cellar", "--caskroom", "--cache", "info --installed --json=v2", "cleanup -n"])
+        XCTAssertEqual(disk.estimatedCleanup, "1MB")
+        XCTAssertFalse(model.canRunCleanup)
+        model.invalidate()
+        XCTAssertTrue(model.selectedPackages.isEmpty)
+        XCTAssertTrue(model.packageFilter.isEmpty)
+    }
+
+    func testUnreadableReceiptsAreNotZeroButAnEmptyDependencyListIs() async throws {
+        let harness = try await fixture(#"""
+        if [ "$*" = "info --installed --json=v2" ]; then
+          echo '{"formulae":[
+            {"name":"jq","dependencies":[],"installed":[{"runtime_dependencies":[{}]}]},
+            {"name":"redis","dependencies":[],"installed":[{}]},
+            {"name":"tool","dependencies":[],"installed":[]},
+            {"name":"openssl@3","dependencies":["redis"],"installed":[{"runtime_dependencies":[]}]}]}'
+          exit 0
+        fi
+        """#)
+        for name in ["jq", "redis", "tool", "openssl@3"] {
+            try writePackage("Cellar/\(name)/1", bytes: 65_536, in: harness.fake)
+        }
+        let model = harness.environment.cleanup
+        model.startScan()
+        try await waitFor { !model.isScanning }
+        let disk = try XCTUnwrap(model.diskUsage)
+        let leaf = try XCTUnwrap(disk.packages.first { $0.id == "formula:openssl@3" })
+        XCTAssertEqual(leaf.dependencyBytes, 0)
+        XCTAssertEqual(leaf.total, 65_536)
+        XCTAssertEqual(disk.packages.count, 4)
+        for package in disk.packages where package.id != leaf.id {
+            XCTAssertEqual(package.bytes, 65_536)
+            XCTAssertNil(package.dependencyBytes)
+            XCTAssertNil(package.total)
+            XCTAssertNil(disk.footprint(for: [package.reference, leaf.reference]).total)
+        }
+        XCTAssertFalse(model.canRunCleanup)
+        XCTAssertFalse(try calls(harness.fake).contains("cleanup"))
+    }
+
+    func testFailedDependencyReadKeepsMeasuredSizesButNotAFakeZero() async throws {
+        let harness = try await fixture(#"if [ "$1" = info ]; then exit 1; fi"#)
+        let model = harness.environment.cleanup
+        try writePackage("Cellar/jq/1", bytes: 65_536, in: harness.fake)
+        model.startScan()
+        try await waitFor { !model.isScanning }
+        let report = try XCTUnwrap(model.diskUsage)
+        let jq = try XCTUnwrap(report.packages.first)
+        XCTAssertEqual(report.total, 65_536)
+        XCTAssertEqual(jq.bytes, 65_536)
+        XCTAssertNil(jq.dependencyBytes)
+        XCTAssertNil(jq.total)
+        XCTAssertNil(report.footprint(for: [jq.reference]).total)
+        XCTAssertEqual(report.estimatedCleanup, "1MB")
+        XCTAssertFalse(model.canRunCleanup)
+    }
+
+    func testCancellationDuringInstalledInfoStopsBeforeCleanupEstimate() async throws {
+        let harness = try await fixture(#"if [ "$1" = info ]; then exec /bin/sleep 4; fi"#)
+        let model = harness.environment.cleanup
+        try writePackage("Cellar/redis/1", bytes: 65_536, in: harness.fake)
+        model.startScan()
+        try await waitFor { try self.calls(harness.fake).contains("info --installed --json=v2") }
+        model.invalidate()
+        try await waitFor { !model.isScanning }
+        XCTAssertNil(model.diskUsage)
+        XCTAssertNil(model.scanError)
+        XCTAssertFalse(try calls(harness.fake).contains { $0.hasPrefix("cleanup") })
+    }
+
     func testScanIsExplicitAndOnlyConfirmedPreviewCanChangeFiles() async throws {
         let harness = try await fixture()
         let app = harness.environment
@@ -87,7 +235,8 @@ final class DiskUsageTests: XCTestCase {
         XCTAssertEqual(report.largest.map(\.id), ["cask:iterm2", "formula:redis", "formula:jq"])
         XCTAssertEqual(report.largest.map(\.bytes), [6, 4, 3].map { Int64($0 * mb) })
         XCTAssertEqual(report.estimatedCleanup, "1MB")
-        XCTAssertEqual(try calls(fake).dropFirst(startup.count), ["--cellar", "--caskroom", "--cache", "cleanup -n"])
+        XCTAssertEqual(try calls(fake).dropFirst(startup.count),
+                       ["--cellar", "--caskroom", "--cache", "info --installed --json=v2", "cleanup -n"])
         XCTAssertNil(model.preview)
         XCTAssertFalse(model.canRunCleanup)
         try await Task.sleep(for: .milliseconds(150))
@@ -294,6 +443,7 @@ final class DiskUsageTests: XCTestCase {
           --prefix) if [ -f "$0.changed" ]; then echo "$dir/other"; exit 0; fi ;;
         esac
         """#)
+        try writePackage("Cellar/redis/1", bytes: 4096, in: harness.fake)
         let model = harness.environment.cleanup
         model.startScan()
         try await waitFor { !model.isScanning }

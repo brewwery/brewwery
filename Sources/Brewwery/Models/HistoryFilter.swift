@@ -59,9 +59,9 @@ struct HistoryFilter: Equatable {
             guard seen.insert(id).inserted, let batch = groups[id] else { return nil }
             // The comparison spans both commands. It has no per-package outcome or retry action.
             let impact = outcome == nil ? batch.first(where: { $0.upgradeImpact != nil })?.upgradeImpact : nil
-            let matchesImpact = !text.isEmpty && impact?.changes.contains {
+            let matchesImpact = !text.isEmpty && (impact?.changes.contains {
                 $0.id.localizedCaseInsensitiveContains(text) || $0.displayName.localizedCaseInsensitiveContains(text)
-            } == true
+            } == true || impact?.serviceHealth?.changes.contains { $0.name.localizedCaseInsensitiveContains(text) } == true)
             let receipts = batch.reversed().compactMap { match($0, text: text, matchesImpact: matchesImpact) }
             guard !receipts.isEmpty else { return nil }
             let count = batch.reduce(0) { $0 + ($1.selectedUpgradeResults?.count ?? 0) }

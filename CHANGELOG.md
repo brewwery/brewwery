@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.6.0
+
+2026-12-30, build 160. [Release and downloads](https://github.com/brewwery/brewwery/releases/tag/v1.6.0).
+See [release notes](docs/release-notes/v1.6.0.md) and [release QA](docs/QA-1.6.0.md).
+
+- **Upgrade Preview** shows version changes, possible dependency updates, related
+  running services and the exact commands before upgrading one, selected or all
+  available packages on Updates. The estimate runs only when confirmation opens.
+  If a later group changes while an earlier one runs, Brewwery stops before
+  running the changed group. Review the remaining packages before continuing.
+- **Service Health** flags running services found stopped or in error after
+  an upgrade, including partial upgrades. History keeps the comparison. Restart
+  requires separate confirmation and a fresh check of the installation,
+  formula identity and service status. Brewwery never restarts services automatically.
+- **Disk usage** lists measured package sizes and their installed dependencies.
+  Select packages to see the combined size with shared dependencies counted
+  once. Incomplete dependency sizes are marked unknown. This total is separate
+  from Homebrew's cleanup estimate.
+- **Environment snapshots** record installed package versions and service
+  statuses on demand. Compare changes, additions and removals across two
+  local snapshots of the same Homebrew installation, even after restarting
+  Brewwery. Comparing saved snapshots does not run Homebrew.
+- Cancelling a snapshot during capture discards the pending reads. Snapshot
+  saves and retries preserve other changes to the same archive. Older History
+  entries keep their original upgrade results without inferred service changes.
+
 ## 1.5.0
 
 2026-12-26, build 150. [Release and downloads](https://github.com/brewwery/brewwery/releases/tag/v1.5.0).

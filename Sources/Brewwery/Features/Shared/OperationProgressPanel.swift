@@ -36,7 +36,7 @@ struct OperationProgressPanel: View {
                         .foregroundStyle(progress.status == .cancelled ? BrewweryColor.accent : BrewweryColor.danger)
                 }
                 if let impact = progress.upgradeImpact {
-                    UpgradeImpactSection(impact: impact)
+                    UpgradeImpactSection(impact: impact, progressID: progress.id)
                 }
                 if progress.selectedUpgradeResults != nil {
                     DisclosureGroup("Last command output") {
@@ -169,8 +169,12 @@ struct SelectedUpgradeResultsList: View {
 
 struct UpgradeImpactSection: View {
     let impact: UpgradeImpact
+    var progressID: UUID?
 
     var body: some View {
+        if let health = impact.serviceHealth {
+            ServiceHealthSection(health: health, progressID: progressID)
+        }
         if !impact.changes.isEmpty || impact.isIncomplete {
             VStack(alignment: .leading, spacing: Metrics.tightSpacing) {
                 Divider().overlay(BrewweryColor.border)
@@ -204,6 +208,54 @@ struct UpgradeImpactSection: View {
                         .font(BrewweryFont.caption)
                         .foregroundStyle(BrewweryColor.warning)
                 }
+            }
+        }
+    }
+}
+
+private struct ServiceHealthSection: View {
+    @Environment(AppEnvironment.self) private var app
+    let health: ServiceHealth
+    // History is a receipt, never a source of commands.
+    let progressID: UUID?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Metrics.tightSpacing) {
+            Divider().overlay(BrewweryColor.border)
+            Text("Service Health")
+                .font(BrewweryFont.panelTitle)
+                .accessibilityAddTraits(.isHeader)
+            ForEach(health.changes) { change in
+                HStack(spacing: Metrics.tightSpacing) {
+                    Text(verbatim: change.name)
+                        .font(BrewweryFont.controlLabel)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Spacer(minLength: 0)
+                    HStack(spacing: Metrics.tightSpacing) {
+                        BrewweryBadge(text: "Running", tone: .success)
+                        Image(systemName: "arrow.right")
+                            .font(BrewweryFont.caption)
+                            .foregroundStyle(BrewweryColor.mutedForeground)
+                        BrewweryBadge(text: change.after == .stopped ? "Stopped" : change.after.label,
+                                     tone: change.after == .stopped ? .warning : .danger)
+                    }
+                    .fixedSize()
+                    .accessibilityElement(children: .combine)
+                    if let progressID {
+                        ActionButton(title: "Restart", systemImage: "arrow.clockwise", height: Metrics.compactControlHeight) {
+                            app.requestServiceRestart(change, progressID: progressID)
+                        }
+                        .fixedSize()
+                        .accessibilityValue(Text(verbatim: change.name))
+                        .disabled(!app.canRequestRestart(change, progressID: progressID))
+                    }
+                }
+            }
+            if health.isIncomplete {
+                Text("Service status is incomplete.")
+                    .font(BrewweryFont.caption)
+                    .foregroundStyle(BrewweryColor.warning)
             }
         }
     }

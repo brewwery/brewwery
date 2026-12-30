@@ -79,6 +79,24 @@ public actor HomebrewClient {
         return try PackageParser.parseCasks(json: output.stdout)
     }
 
+    /// Never mix cached data or different installations into a saved observation.
+    func environmentSnapshot() async throws -> EnvironmentSnapshot {
+        try Task.checkCancellation()
+        let reservation = try await runner.reserveSnapshot()
+        defer { try? reservation?.close() }
+        let source = try await detector.installation()
+        return try await HomebrewInstallation.$expected.withValue(source) {
+            async let formulae = installedFormulae()
+            async let casks = installedCasks()
+            async let statuses = services()
+            let snapshot = try await EnvironmentSnapshot(installation: source, formulae: formulae,
+                                                         casks: casks, services: statuses)
+            try Task.checkCancellation()
+            _ = try await detector.installation()
+            return snapshot
+        }
+    }
+
     public func leaves() async throws(BrewweryError) -> [String] {
         try await requireHomebrew()
         return PackageParser.parseNameLines(try await runner.run(.leaves).stdout)
@@ -157,6 +175,23 @@ public actor HomebrewClient {
         }
     }
 
+    /// Only called by an open upgrade confirmation. Optional reads cannot change its targets.
+    public func upgradePreview(for items: [OutdatedPackage], installation: HomebrewInstallation) async throws -> UpgradePreview {
+        try await HomebrewInstallation.$expected.withValue(installation) {
+            try Task.checkCancellation()
+            async let info = try? runner.run(.installedInfo).stdout
+            async let statuses = try? services()
+            let rows = try await outdated()
+            guard !items.isEmpty, items.allSatisfy({ $0.pinned != true }), Set(rows).isSuperset(of: items) else {
+                throw BrewweryError.commandFailed("Upgrade selection changed.")
+            }
+            let (json, services) = await (info, statuses)
+            try Task.checkCancellation()
+            _ = try await detector.installation()
+            return UpgradePreview(selected: items, outdated: rows, installedJSON: json, services: services)
+        }
+    }
+
     /// `brew update` refreshes Homebrew's own metadata. It is never run automatically — the
     /// Updates and Settings pages both confirm first.
     @discardableResult
@@ -220,7 +255,9 @@ public actor HomebrewClient {
             let cache = try await runner.run(.cache).stdout
             var report = try await DiskUsageScanner().scan(
                 source: source, cellar: cellar, caskroom: caskroom, cache: cache, configuredCache: configuredCache
-            )
+            ) { [runner] in
+                try await runner.run(.installedInfo).stdout
+            }
             try Task.checkCancellation()
             // Homebrew may not supply an estimate; never substitute the entire cache size.
             if let output = try? await runner.run(.cleanupPreview) {

@@ -19,6 +19,7 @@ public enum HomebrewCommand: Hashable, Sendable {
     case searchCasks(query: String)
     case formulaInfo(name: String)
     case caskInfo(token: String)
+    case installedInfo
     case outdated
     case listTaps
     case listServices
@@ -84,6 +85,8 @@ public enum HomebrewCommand: Hashable, Sendable {
         case .caskInfo(let token):
             try HomebrewIdentifier.validateCaskToken(token)
             return ["info", "--cask", "--json=v2", token]
+        case .installedInfo:
+            return ["info", "--installed", "--json=v2"]
         case .outdated:
             return ["outdated", "--json=v2"]
         case .listTaps:

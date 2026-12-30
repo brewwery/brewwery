@@ -3,21 +3,27 @@
 Homebrew, without the terminal. A native macOS Homebrew GUI built with Swift 6, SwiftUI and
 AppKit. No Electron, Node, Rust runtime, WebView or JavaScript bridge.
 
-**[Brewwery 1.5.0 (build 150)](https://github.com/brewwery/brewwery/releases/tag/v1.5.0)**
-is signed with Developer ID and notarized by Apple.
-See the [release notes](docs/release-notes/v1.5.0.md), [QA results](docs/QA-1.5.0.md)
+**Brewwery 1.6.0 (build 160)** for Apple Silicon and Intel, macOS 14 or later.
+[Download the signed, notarized DMG](https://github.com/brewwery/brewwery/releases/download/v1.6.0/Brewwery-1.6.0.dmg)
+or [verify its SHA-256](https://github.com/brewwery/brewwery/releases/download/v1.6.0/Brewwery-1.6.0-SHA256SUMS.txt).
+See the [1.6.0 release notes](docs/release-notes/v1.6.0.md), [release QA](docs/QA-1.6.0.md)
 and [changelog](CHANGELOG.md).
 
-- On **Updates**, select formulae and casks and choose **Upgrade selected**. Review the
-  named commands before confirming. Pinned packages are excluded; Homebrew may still
-  update dependencies and installed dependents. The progress panel and History show
+- On **Updates**, **Upgrade Preview** shows version changes, possible dependency
+  updates, related running services and exact commands for one package, a selection
+  or all available updates. The preview is an estimate, not a guarantee. Brewwery
+  rechecks each group before running it. The progress panel and History show
   what happened to each package, including any that didn't run. **Other detected
   changes** lists version changes outside the selection without adding those packages
   to **Review remaining**.
+- **Service Health** flags a previously running service that is stopped or in
+  error after an upgrade. Restart from the progress panel requires confirmation
+  and a fresh check. History records the observation, not a restart command.
 - **Cleanup > Scan disk usage** measures Cellar, Caskroom and the Homebrew cache
-  on demand. The five largest packages and the estimated cleanup savings are
-  separate. A scan never deletes files. Cleanup checks the preview again before
-  deleting anything and requires a new confirmation if the plan changes.
+  on demand. Select packages to see their total size with shared dependencies
+  counted once. Unknown sizes stay unknown, and the cleanup estimate is separate.
+  A scan never deletes files. Cleanup rechecks the preview before deleting
+  anything and requires a new confirmation if the plan changes.
 - The **menu bar** shows updates, live progress, services and recent activity.
   Open a row to see details in Brewwery. Opening the menu never runs Homebrew.
 - Dashboard startup reuses a single version check for a custom path. Before making
@@ -35,6 +41,12 @@ and [changelog](CHANGELOG.md).
 * Packages and casks: search, inspect, install, uninstall and upgrade with confirmation.
 * Discover collections, local Favorites, leaves, installed dependents and formula pinning.
 * Services, taps, cleanup preview and Doctor.
+* **System > Snapshots**: take a snapshot before and after an upgrade to compare
+  installed formula and cask versions and service statuses. The two most recent
+  snapshots of the same installation are compared by default. Choose an earlier
+  baseline, choose **No comparison** to inspect one snapshot, or switch to
+  **All** to include unchanged items. Comparing snapshots runs no Homebrew
+  commands. Snapshots are local records, not backups or rollback points.
 * Filter updates, ignore a version or snooze a package for seven days. Upgrade all
   lists the active targets before confirmation. Ignored and pinned rows are excluded.
 * Opt into macOS notifications for newly available package versions while Brewwery runs.
@@ -85,7 +97,7 @@ open dist/Brewwery.app
 For an isolated first-launch/restart check of that exact bundle:
 
 ```bash
-dist/Brewwery.app/Contents/MacOS/Brewwery --qa-profile clean-150 -ApplePersistenceIgnoreState YES
+dist/Brewwery.app/Contents/MacOS/Brewwery --qa-profile clean-160 -ApplePersistenceIgnoreState YES
 ```
 
 Use a new profile name for each clean-install pass. QA profiles keep Favorites/History in
@@ -238,14 +250,16 @@ Sparkle to check the Brewwery appcast and download app updates; automatic checks
 disabled in Settings. Opening homepages, the website, GitHub or email is user-initiated.
 The website has its own analytics policy, separate from the desktop application.
 
-**Local data:** settings use UserDefaults. Favorites, History, ignored and snoozed updates,
-and the record of notified versions are stored locally under
+**Local data:** settings use UserDefaults. Favorites, History, environment snapshots,
+ignored and snoozed updates and the record of notified versions are stored locally under
 `~/Library/Application Support/Brewwery/`. They are not uploaded. JSON reads, encoding, recovery
-copies and atomic writes use a serial utility queue; rapid changes keep only the latest
-pending snapshot per store. Normal quit waits for pending writes. Write errors retain
-changes in memory and show Retry; quitting after a failed save requires an explicit choice
+copies and atomic writes use a serial utility queue. Environment snapshots load
+on demand. Saves and retries apply individual edits to the latest locked archive,
+so concurrent edits in the same profile are preserved. Normal quit waits for pending writes.
+Write errors retain changes in memory and show Retry; quitting after a failed save requires an explicit choice
 to discard them. Unreadable JSON is copied to an `.unreadable-<UUID>.bak` file before a later
-save replaces it. Force-quit or power loss can still lose changes not yet written.
+save replaces it. An unreadable environment snapshot archive blocks further captures
+until it can be loaded. Force-quit or power loss can still lose changes not yet written.
 History export runs separately in the background and includes all entries, even when the
 view is filtered. Review command output for private information before sharing it.
 
@@ -258,6 +272,7 @@ to both the project license and Sparkle's bundled third-party notices.
 
 ## Documentation
 
+* [1.6.0 release QA](docs/QA-1.6.0.md) - preview, service health, shared dependencies, snapshots and upgrading from 1.5.0
 * [1.5.0 release QA](docs/QA-1.5.0.md) - upgrade impact, disk usage, menu bar and upgrading from 1.4.0
 * [Startup measurements](docs/QA-startup.md) - command counts and time to Dashboard data
 * [1.4.0 release QA](docs/QA-1.4.0.md) - Smart Updates, notifications, localization and upgrading from 1.3.0

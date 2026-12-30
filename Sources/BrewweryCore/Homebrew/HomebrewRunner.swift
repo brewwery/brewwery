@@ -278,6 +278,11 @@ public actor HomebrewRunner {
         return journal?.inspect() ?? .none
     }
 
+    func reserveSnapshot() throws -> FileHandle? {
+        guard mutationID == nil, historyReceipt == nil else { throw BrewweryError.operationInProgress }
+        return try journal?.reserveSnapshot()
+    }
+
     func finishRecording(_ id: UUID, saved: Bool) {
         guard let receipt = historyReceipt, receipt.id == id else { return }
         if saved { receipt.finish() } else { try? receipt.lock.close() } // Keep the JSON on write failure.

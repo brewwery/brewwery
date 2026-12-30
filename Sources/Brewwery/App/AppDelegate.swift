@@ -77,6 +77,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard terminationTask == nil else { return .terminateLater }
         guard environment.isExportingHistory || environment.history.hasUnsavedChanges || environment.favorites.hasUnsavedChanges
                 || environment.ignoredUpdates.hasUnsavedChanges
+                || environment.snapshots.store.hasUnsavedChanges
                 || environment.packageNotifications.hasUnsavedChanges
                 || environment.packageNotifications.isDelivering else { return .terminateNow }
         terminationTask = Task {

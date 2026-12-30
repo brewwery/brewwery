@@ -183,7 +183,9 @@ struct PageHeader<Actions: View>: View {
         ViewThatFits(in: .horizontal) {
             HStack(alignment: .top, spacing: Metrics.cardSpacing) {
                 heading
-                    .frame(minWidth: 180, idealWidth: 180, maxWidth: .infinity, alignment: .leading)
+                    // A title alone needs its intrinsic width; a subtitle can wrap.
+                    .frame(minWidth: 180, idealWidth: subtitle == nil ? nil : 180,
+                           maxWidth: .infinity, alignment: .leading)
                 controls
                     // Nudged so the controls sit on the page title's optical centre rather
                     // than its frame top.

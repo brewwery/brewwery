@@ -12,6 +12,7 @@ public enum BrewweryErrorCode: String, Codable, Sendable, CaseIterable {
     case unsupportedPlatform = "UNSUPPORTED_PLATFORM"
     case blockedExternalURL = "BLOCKED_EXTERNAL_URL"
     case serviceCommandFailed = "SERVICE_COMMAND_FAILED"
+    case serviceStatusChanged = "SERVICE_STATUS_CHANGED"
     case updatesParseFailed = "UPDATES_PARSE_FAILED"
     case brewUpdateFailed = "BREW_UPDATE_FAILED"
     case invalidPackageName = "INVALID_PACKAGE_NAME"

@@ -241,6 +241,9 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     }
 
     private var activity: (title: String, page: Page?)? {
+        if app.snapshots.isCapturing {
+            return (app.operations.isCancelling ? String(localized: "Cancelling...") : String(localized: "Taking snapshot..."), .snapshots)
+        }
         if let phase = app.homebrewCheckPhase { return (String(localized: phase.label), .updates) }
         let operations = app.operations
         if operations.isRunning {

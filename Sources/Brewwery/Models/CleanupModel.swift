@@ -12,6 +12,8 @@ final class CleanupModel {
     private(set) var error: BrewweryError?
     private(set) var errorTitle: LocalizedStringResource = "Failed to preview cleanup"
     private(set) var diskUsage: DiskUsage?
+    var selectedPackages = Set<PackageReference>()
+    var packageFilter = ""
     private(set) var scanError: BrewweryError?
     private var scanTask: Task<Void, Never>?
     var isScanning: Bool { scanTask != nil }
@@ -55,9 +57,15 @@ final class CleanupModel {
             isCancellingScan = true
             scanTask.cancel()
         }
-        diskUsage = nil
+        clearDiskUsage()
         scanError = nil
         resetPreview()
+    }
+
+    private func clearDiskUsage() {
+        diskUsage = nil
+        selectedPackages.removeAll()
+        packageFilter = ""
     }
 
     private func resetPreview() {
@@ -84,14 +92,14 @@ final class CleanupModel {
                 try await client.cleanupPreview()
             }
             guard previewID == id else { return }
-            if diskUsage?.installation != source { diskUsage = nil }
+            if diskUsage?.installation != source { clearDiskUsage() }
             diskUsage?.estimatedCleanup = fresh.totalSize
             installation = source
             preview = fresh
         } catch {
             if previewID == id {
                 self.error = .unknown(error)
-                if self.error?.code == .homebrewChanged { diskUsage = nil }
+                if self.error?.code == .homebrewChanged { clearDiskUsage() }
                 diskUsage?.estimatedCleanup = nil
             }
         }
@@ -116,7 +124,7 @@ final class CleanupModel {
 
     func takePreviewForRun(_ id: UUID) -> (installation: HomebrewInstallation, preview: CleanupPreview)? {
         guard id == previewID, canRunCleanup, !isPreviewing, !isScanning, let installation, let preview else { return nil }
-        diskUsage = nil
+        clearDiskUsage()
         self.preview = nil
         self.installation = nil
         return (installation, preview)

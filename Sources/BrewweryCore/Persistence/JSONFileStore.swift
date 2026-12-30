@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 private enum JSONFileIO {
@@ -45,6 +46,23 @@ struct JSONFileStore<Value: Codable & Sendable>: Sendable {
         try await JSONFileIO.run { try write(value) }
     }
 
+    /// A stable sibling lock survives atomic replacement of the JSON. Unlike save,
+    /// an edit cannot be applied to an unreadable base, even if a backup is possible.
+    func update(default empty: Value, _ edit: @escaping @Sendable (inout Value) -> Void) async throws -> Value {
+        try await JSONFileIO.run {
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let fd = open(url.appendingPathExtension("lock").path, O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW | O_EXLOCK, 0o600)
+            guard fd >= 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
+            defer { close(fd) }
+            var current: Value
+            do { current = try decode(Data(contentsOf: url)) }
+            catch let error as CocoaError where error.code == .fileReadNoSuchFile { current = empty }
+            edit(&current)
+            try replace(current)
+            return current
+        }
+    }
+
     private func write(_ value: Value) throws {
         // Never overwrite corrupt data until an untouched recovery copy exists.
         if FileManager.default.fileExists(atPath: url.path) {
@@ -58,6 +76,10 @@ struct JSONFileStore<Value: Codable & Sendable>: Sendable {
             at: url.deletingLastPathComponent(),
             withIntermediateDirectories: true
         )
+        try replace(value)
+    }
+
+    private func replace(_ value: Value) throws {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]

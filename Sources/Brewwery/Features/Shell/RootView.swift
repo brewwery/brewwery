@@ -16,7 +16,8 @@ struct RootView: View {
             WindowTopStrip()
             RecoveryBanner()
             if brewwery.favorites.persistenceError != nil || brewwery.history.persistenceError != nil
-                || brewwery.ignoredUpdates.persistenceError != nil || brewwery.packageNotifications.hasUnsavedChanges {
+                || brewwery.ignoredUpdates.persistenceError != nil || brewwery.packageNotifications.hasUnsavedChanges
+                || brewwery.snapshots.store.persistenceError != nil {
                 HStack {
                     Image(systemName: "exclamationmark.triangle")
                     Text("Local data could not be loaded or saved. Keep Brewwery open and retry.")
@@ -26,6 +27,7 @@ struct RootView: View {
                             await brewwery.favorites.retryPersistence()
                             await brewwery.history.retryPersistence()
                             await brewwery.updates.retryIgnoredUpdates()
+                            await brewwery.snapshots.retryPersistence()
                             _ = await brewwery.packageNotifications.flushPersistence()
                         }
                     }
@@ -50,6 +52,18 @@ struct RootView: View {
         .foregroundStyle(BrewweryColor.foreground)
         .problemReportPresenter(brewwery)
         .overlay(alignment: .bottomTrailing) { ToastViewport() }
+        .disabled(brewwery.pendingServiceRestart != nil)
+        .overlay {
+            if let pending = brewwery.pendingServiceRestart {
+                ConfirmationDialogView(
+                    request: pending.request,
+                    onCancel: { brewwery.cancelServiceRestart() },
+                    onConfirm: { Task { await brewwery.confirmServiceRestart(pending.request.id) } }
+                )
+                .onChange(of: brewwery.operations.progress?.id) { brewwery.cancelServiceRestart() }
+                .onChange(of: brewwery.state.page) { brewwery.cancelServiceRestart() }
+            }
+        }
         // The window's hidden title bar still reserves a safe area; the shell draws under it
         // and `WindowTopStrip` provides the clearance instead.
         .ignoresSafeArea(.container, edges: .top)
@@ -148,6 +162,7 @@ private struct PageContainer: View {
             case .cleanup: CleanupView()
             case .doctor: DoctorView()
             case .brewfile: BrewfileView()
+            case .snapshots: SnapshotsView()
             case .commands: CommandsView()
             case .history: HistoryView()
             case .settings: SettingsView()

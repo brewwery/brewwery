@@ -29,7 +29,59 @@ final class SelectedUpgradeTests: XCTestCase {
     private static let fixture = #"""
     dir=$(/usr/bin/dirname "$0")
     inventory="$dir/inventory"
+    if [ -f "$dir/preview-calls" ]; then echo "$*" >> "$dir/preview-calls"; fi
     case "$1" in
+      info)
+        if [ "$2" = --installed ]; then
+          [ ! -f "$dir/no-info" ] || exit 1
+          if [ -f "$dir/duplicate-redis" ]; then
+            echo '{"formulae":[{"name":"redis","full_name":"a/tap/redis","dependencies":[]},
+                               {"name":"redis","full_name":"b/tap/redis","dependencies":[]},
+                               {"name":"jq","dependencies":[]}]}'
+            exit 0
+          fi
+          if [ -f "$dir/slow-info" ]; then
+            echo "$$" > "$dir/info-pid"
+            exec /bin/sleep 30
+          fi
+          /usr/bin/awk '
+            $2 == "openssl@3" { ssl = "\"openssl@3\"" }
+            $1 == "formula" { names[++total] = $2 }
+            $1 == "cask" {
+              display = $2 == "iterm2" ? "iTerm2" : $2
+              casks = casks sep sprintf("{\"token\":\"%s\",\"name\":[\"%s\"],\"depends_on\":{}}", $2, display)
+              sep = ","
+            }
+            END {
+              for (i = 1; i <= total; i++) {
+                dep = names[i] == "jq" ? ssl : ""
+                formulas = formulas (i > 1 ? "," : "") sprintf("{\"name\":\"%s\",\"dependencies\":[%s]}", names[i], dep)
+              }
+              printf "{\"formulae\":[%s],\"casks\":[%s]}\n", formulas, casks
+            }
+          ' "$inventory"
+          exit $?
+        fi
+        ;;
+      services)
+        if [ "$2" = list ]; then
+          [ ! -f "$dir/no-services" ] || exit 1
+          if [ -f "$dir/hold-service" ] && /bin/mv "$dir/hold-service" "$dir/service-waiting"; then
+            i=0
+            while [ ! -f "$dir/release-service" ] && [ "$i" -lt 400 ]; do /bin/sleep 0.03; i=$((i+1)); done
+            [ -f "$dir/release-service" ] || exit 66
+          fi
+          if [ -f "$dir/redis-status" ]; then
+            printf '[{"name":"redis","status":"%s"},{"name":"etcd","status":"none"}]\n' "$(/bin/cat "$dir/redis-status")"
+            exit 0
+          fi
+        else
+          echo "$*" >> "$dir/service-actions"
+          [ "$*" = "services restart redis" ] || exit 65
+          echo started > "$dir/redis-status"
+          exit 0
+        fi
+        ;;
       list)
         case "$2" in
           --formula|--cask)
@@ -38,6 +90,7 @@ final class SelectedUpgradeTests: XCTestCase {
               $1 == kind {
                 field = kind == "formula" ? "name" : "token"
                 display = $2 == "iterm2" ? ",\"name\":[\"iTerm2\"]" : ""
+                if (kind == "formula" && $6) display = ",\"full_name\":\"" $6 "\""
                 rows = rows sep sprintf("{\"%s\":\"%s\",\"versions\":[\"%s\"]%s}", field, $2, $3, display)
                 sep = ","
               }
@@ -75,6 +128,18 @@ final class SelectedUpgradeTests: XCTestCase {
             END { if (!found) exit 1 }
           ' "$inventory" > "$inventory.next" || exit 64
           /bin/mv "$inventory.next" "$inventory"
+          if [ "$kind" = formula ] && [ -f "$dir/new-iterm" ]; then
+            /usr/bin/awk '$1 == "cask" && $2 == "iterm2" { $5 = "3.0" } { print }' "$inventory" > "$inventory.next"
+            /bin/mv "$inventory.next" "$inventory"
+          fi
+          if [ "$kind:$name" = formula:redis ] && [ -f "$dir/stop-redis" ]; then
+            echo none > "$dir/redis-status"
+            if [ -f "$dir/hold-after-redis" ]; then
+              /usr/bin/touch "$dir/redis-finished"
+              /bin/sleep 12
+            fi
+            if [ -f "$dir/fail-service-read" ]; then : > "$dir/no-services"; fi
+          fi
           echo "Upgraded $kind $name"
         done
         exit 0
@@ -150,6 +215,357 @@ final class SelectedUpgradeTests: XCTestCase {
         let details: String
         if #available(macOS 14.4, *) { details = row.subtitle ?? "" } else { details = row.title }
         for result in expected { XCTAssertTrue(details.contains(result), details, line: line) }
+    }
+
+    private func serviceActions() throws -> [String] {
+        guard FileManager.default.fileExists(atPath: file("service-actions").path) else { return [] }
+        return try String(contentsOf: file("service-actions"), encoding: .utf8).split(separator: "\n").map(String.init)
+    }
+
+    private func waitForServiceRead() async throws {
+        let deadline = ContinuousClock.now + .seconds(5)
+        while !FileManager.default.fileExists(atPath: file("service-waiting").path) {
+            guard ContinuousClock.now < deadline else { return XCTFail("Services read did not start") }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+    }
+
+    func testSnapshotCancelAfterNavigationDiscardsReadsAndReleasesReservation() async throws {
+        let model = app.snapshots
+        await model.load()
+        await app.captureSnapshot()
+        let first = try XCTUnwrap(model.after?.id)
+        for viaPanel in [true, false] {
+            try Data().write(to: file("hold-service"))
+            let task = Task { await app.captureSnapshot() }
+            defer { task.cancel() }
+            try await waitForServiceRead()
+            app.state.select(.updates)
+            app.state.select(.snapshots)
+            XCTAssertTrue(app.operations.isReadingSnapshot)
+            await app.operations.cancel(id: UUID()) // an old command's dialog cannot stop a read
+            XCTAssertFalse(app.operations.isCancelling)
+            let start = ContinuousClock.now
+            if viaPanel {
+                app.operations.cancelSnapshot()
+                XCTAssertTrue(app.operations.isCancelling)
+            } else {
+                await app.operations.cancel()
+            }
+            await task.value
+            XCTAssertLessThan(ContinuousClock.now - start, .seconds(8))
+            XCTAssertFalse(app.operations.isRunning)
+            XCTAssertFalse(app.operations.isCancelling)
+            XCTAssertTrue(app.canCaptureSnapshot)
+            XCTAssertNil(model.error)
+            XCTAssertEqual(model.store.entries.map(\.id), [first])
+            try FileManager.default.removeItem(at: file("service-waiting"))
+        }
+        XCTAssertEqual(MutationJournal(directory: harness.fake.directory).inspect(), .none)
+        let reopened = SnapshotsModel(directory: harness.directory)
+        await reopened.load()
+        XCTAssertEqual(reopened.store.entries.map(\.id), [first])
+        await app.upgradeSelected(try XCTUnwrap(app.updates.singleUpgradeForConfirmation(row("formula:jq"))))
+        XCTAssertEqual(try commands(), ["upgrade|--formula|jq"])
+    }
+
+    func testAnotherProcessCannotUpgradeDuringSnapshot() async throws {
+        if ProcessInfo.processInfo.environment[fixtureKey] != nil {
+            let redis = try XCTUnwrap(app.updates.singleUpgradeForConfirmation(row("formula:redis")))
+            await app.upgradeSelected(redis)
+            XCTAssertEqual(app.history.entries.first?.error?.code, .operationInProgress)
+            XCTAssertEqual(try commands(), [])
+            return
+        }
+        await app.snapshots.load()
+        try Data().write(to: file("stop-redis"))
+        try Data().write(to: file("hold-service"))
+        let capture = Task { await app.captureSnapshot() }
+        defer { capture.cancel() }
+        try await waitForServiceRead()
+        try await harness.launchProcess(self)
+        try Data().write(to: file("release-service"))
+        await capture.value
+        XCTAssertEqual(try commands(), [])
+        let saved = try XCTUnwrap(app.snapshots.after)
+        XCTAssertEqual(saved.packages[PackageReference(name: "redis", kind: .formula)]?.versions, ["1.0"])
+        XCTAssertEqual(saved.services["redis"], .started)
+
+        let redis = try XCTUnwrap(app.updates.singleUpgradeForConfirmation(row("formula:redis")))
+        await app.upgradeSelected(redis)
+        XCTAssertEqual(try commands(), ["upgrade|--formula|redis"])
+        await app.captureSnapshot()
+        XCTAssertEqual(app.snapshots.after?.services["redis"], .stopped)
+    }
+
+    func testStaleWriterPreservesSnapshotSavedByAnotherProcess() async throws {
+        let model = app.snapshots
+        await model.load()
+        XCTAssertTrue(model.store.entries.isEmpty)
+        if ProcessInfo.processInfo.environment[fixtureKey] != nil {
+            await app.captureSnapshot()
+            let saved = await app.flushPersistence()
+            XCTAssertTrue(saved)
+            XCTAssertEqual(model.store.entries.count, 1)
+            return
+        }
+
+        try await harness.launchProcess(self)
+        let other = SnapshotsModel(directory: harness.directory)
+        await other.load()
+        let first = try XCTUnwrap(other.after?.id)
+        await app.captureSnapshot()
+        let second = try XCTUnwrap(model.after?.id)
+        XCTAssertNotEqual(first, second)
+        XCTAssertEqual(model.before?.id, first)
+        let saved = await app.flushPersistence()
+        XCTAssertTrue(saved)
+        let reopened = SnapshotsModel(directory: harness.directory)
+        await reopened.load()
+        XCTAssertEqual(reopened.store.entries.map(\.id), [second, first])
+    }
+
+    func testEnvironmentSnapshotsAcrossUpgradeAndRelaunch() async throws {
+        let snapshots = app.snapshots
+        let archive = harness.directory.appendingPathComponent("environment-snapshots.json")
+        let reopened = ProcessInfo.processInfo.environment[fixtureKey] != nil
+        if !reopened {
+            try Self.withDependency.write(to: file("inventory"), atomically: true, encoding: .utf8)
+            await app.prepare()
+            XCTAssertFalse(FileManager.default.fileExists(atPath: archive.path))
+        }
+        XCTAssertFalse(snapshots.store.isLoaded)
+        try Data().write(to: file("preview-calls"))
+        await snapshots.load()
+        XCTAssertEqual(try Data(contentsOf: file("preview-calls")).count, 0)
+        if !reopened {
+            await app.captureSnapshot()
+            XCTAssertNil(snapshots.error)
+            XCTAssertNil(snapshots.before)
+            XCTAssertEqual(snapshots.after?.packages.count, 8)
+            XCTAssertEqual(snapshots.after?.services["redis"], .started)
+            let reads = try String(contentsOf: file("preview-calls"), encoding: .utf8)
+                .split(separator: "\n").filter { !$0.hasPrefix("--") }.sorted()
+            XCTAssertEqual(reads, ["list --cask --json=v2", "list --formula --json=v2", "services list --json"])
+            try Data().write(to: file("stop-redis"))
+            try select("formula:jq", "formula:redis", "cask:iterm2")
+            await app.upgradeSelected(try selection())
+            try assertChangedOnly(["formula:jq", "formula:openssl@3", "formula:redis", "cask:iterm2"],
+                                  from: Self.withDependency)
+            await app.captureSnapshot()
+            let saved = await app.flushPersistence()
+            XCTAssertTrue(saved)
+            let json = try String(contentsOf: archive, encoding: .utf8)
+            XCTAssertFalse(json.contains("plist"))
+            XCTAssertFalse(json.contains("\"user\""))
+            XCTAssertFalse(json.contains("\"command\""))
+            try Data().write(to: file("preview-calls"))
+        }
+
+        XCTAssertEqual(snapshots.store.entries.count, 2)
+        let before = try XCTUnwrap(snapshots.before)
+        let after = try XCTUnwrap(snapshots.after)
+        XCTAssertNotEqual(before.id, after.id)
+        let report = try XCTUnwrap(snapshots.comparison)
+        let changes = Dictionary(uniqueKeysWithValues: report.packages.filter { $0.change == .changed }.map { ($0.id, $0) })
+        XCTAssertEqual(Set(changes.keys), ["formula:jq", "formula:redis", "formula:openssl@3", "cask:iterm2"])
+        for id in ["formula:jq", "formula:redis", "cask:iterm2"] {
+            XCTAssertEqual(changes[id]?.before, .versions(["1.0"]))
+            XCTAssertEqual(changes[id]?.after, .versions(["2.0"]))
+        }
+        XCTAssertEqual(changes["formula:openssl@3"]?.before, .versions(["3.5.0"]))
+        XCTAssertEqual(changes["formula:openssl@3"]?.after, .versions(["3.5.1"]))
+        XCTAssertEqual(changes["cask:iterm2"]?.name, "iTerm2")
+        XCTAssertEqual(report.packages.first { $0.id == "cask:redis" }?.change, .unchanged)
+        let services = report.services.filter { $0.change != .unchanged }
+        XCTAssertEqual(services.map(\.name), ["redis"])
+        XCTAssertEqual(services.first?.before, .status(.started))
+        XCTAssertEqual(services.first?.after, .status(.stopped))
+
+        snapshots.selectSnapshot(before.id)
+        XCTAssertNil(snapshots.before)
+        snapshots.selectSnapshot(after.id)
+        XCTAssertEqual(snapshots.before?.id, before.id)
+        for toast in app.state.toasts { app.state.dismiss(toast.id) }
+        app.state.select(.snapshots)
+        let window = try await harness.host(RootView(), size: reopened ? Metrics.minimumWindowSize : CGSize(width: 1160, height: 850),
+                                            appearance: reopened ? .aqua : .darkAqua, settle: .milliseconds(220))
+        XCTAssertTrue(try harness.snapshot(window, named: reopened ? "snapshots-compact" : "snapshots-dark").hasVisibleContent)
+        window.contentView = nil
+        XCTAssertEqual(try Data(contentsOf: file("preview-calls")).count, 0, "Comparisons are entirely local")
+        XCTAssertEqual(try commands(), ["upgrade|--formula|jq|redis", "upgrade|--cask|iterm2"])
+        XCTAssertEqual(try serviceActions(), [])
+        if !reopened { try await harness.launchProcess(self) }
+    }
+
+    func testEnvironmentSnapshotFailureKeepsPreviousBaseline() async throws {
+        let model = app.snapshots
+        await model.load()
+        await app.captureSnapshot()
+        let saved = await app.flushPersistence()
+        XCTAssertTrue(saved)
+        let id = try XCTUnwrap(model.after?.id)
+        for failure in ["no-services", "list-error-formula", "list-error-cask"] {
+            try Data().write(to: file(failure))
+            await app.captureSnapshot()
+            XCTAssertNotNil(model.error)
+            XCTAssertEqual(model.store.entries.map(\.id), [id])
+            XCTAssertNil(model.before)
+            try FileManager.default.removeItem(at: file(failure))
+        }
+        await app.captureSnapshot()
+        XCTAssertNil(model.error)
+        XCTAssertEqual(model.before?.id, id)
+        XCTAssertTrue(try XCTUnwrap(model.comparison).services.allSatisfy { $0.change == .unchanged })
+        XCTAssertEqual(try commands(), [])
+        XCTAssertEqual(try serviceActions(), [])
+    }
+
+    private func upgradeRedisAndStopService() async throws -> OperationProgress {
+        try Data().write(to: file("stop-redis"))
+        let approved = try XCTUnwrap(app.updates.singleUpgradeForConfirmation(row("formula:redis")))
+        await app.upgradeSelected(approved)
+        XCTAssertEqual(try commands(), ["upgrade|--formula|redis"])
+        try assertChangedOnly(["formula:redis"])
+        XCTAssertEqual(try serviceActions(), [])
+        return try XCTUnwrap(app.operations.progress)
+    }
+
+    func testServiceHealthRequiresAnExplicitSingleUseRestartConfirmation() async throws {
+        await app.system.load()
+        app.state.select(.updates)
+        try Data().write(to: file("preview-calls"))
+        let progress = try await upgradeRedisAndStopService()
+        let calls = try String(contentsOf: file("preview-calls"), encoding: .utf8)
+            .split(separator: "\n").filter { $0.hasPrefix("services ") || $0.hasPrefix("upgrade ") }
+        XCTAssertEqual(calls, ["services list --json", "upgrade --formula redis", "services list --json"])
+        let health = try XCTUnwrap(progress.upgradeImpact?.serviceHealth)
+        XCTAssertFalse(health.isIncomplete)
+        XCTAssertEqual(health.changes.map(\.name), ["redis"])
+        let change = try XCTUnwrap(health.changes.first)
+        XCTAssertEqual(change.before, .started)
+        XCTAssertEqual(change.after, .stopped)
+        XCTAssertTrue(app.canRequestRestart(change, progressID: progress.id))
+        XCTAssertNil(app.pendingServiceRestart)
+        let window = try await harness.host(RootView(), size: CGSize(width: 1160, height: 850), settle: .milliseconds(150))
+        XCTAssertTrue(try harness.snapshot(window, named: "service-health-dark").hasVisibleContent)
+
+        app.requestServiceRestart(change, progressID: progress.id)
+        let cancelled = try XCTUnwrap(app.pendingServiceRestart?.request)
+        XCTAssertEqual(cancelled.command, "brew services restart redis")
+        try await Task.sleep(for: .milliseconds(150))
+        XCTAssertTrue(try harness.snapshot(window, named: "service-health-confirm").hasVisibleContent)
+        XCTAssertEqual(try serviceActions(), [])
+        app.cancelServiceRestart()
+        await app.confirmServiceRestart(cancelled.id)
+        XCTAssertNil(app.pendingServiceRestart)
+        XCTAssertEqual(try serviceActions(), [])
+        XCTAssertEqual(app.history.entries.map(\.kind), [.upgrade])
+
+        app.requestServiceRestart(change, progressID: progress.id)
+        let confirmed = try XCTUnwrap(app.pendingServiceRestart?.request)
+        XCTAssertNotEqual(cancelled.id, confirmed.id)
+        await app.confirmServiceRestart(confirmed.id)
+        await app.confirmServiceRestart(confirmed.id)
+        XCTAssertEqual(try serviceActions(), ["services restart redis"])
+        XCTAssertEqual(app.services.services.first { $0.name == "redis" }?.status, .started)
+        XCTAssertFalse(app.canRequestRestart(change, progressID: progress.id))
+        let stored = await HistoryStore(directory: harness.directory)
+        XCTAssertEqual(stored.entries.map(\.command), ["brew services restart redis", "brew upgrade --formula redis"])
+        XCTAssertEqual(stored.entries.last?.upgradeImpact?.serviceHealth, health)
+        XCTAssertEqual(HistoryFilter(query: "redis").groups(in: stored.entries).last?.impact?.serviceHealth, health)
+    }
+
+    func testServiceRestartRejectsReplacedTapAmbiguityAndFailedInventoryRead() async throws {
+        let progress = try await upgradeRedisAndStopService()
+        let change = try XCTUnwrap(progress.upgradeImpact?.serviceHealth?.changes.first)
+        XCTAssertEqual(progress.restartFormulaIDs["redis"], "redis")
+        let initial = try String(contentsOf: file("inventory"), encoding: .utf8)
+        let replacement = "formula redis 2.0 false 2.0 vendor/tap/redis"
+        for inventory in [
+            initial.replacingOccurrences(of: "formula redis 2.0 false", with: replacement),
+            initial + "\n" + replacement, initial
+        ] {
+            app.requestServiceRestart(change, progressID: progress.id)
+            let request = try XCTUnwrap(app.pendingServiceRestart?.request)
+            try inventory.write(to: file("inventory"), atomically: true, encoding: .utf8)
+            if inventory == initial { try Data().write(to: file("list-error-formula")) }
+            await app.confirmServiceRestart(request.id)
+            XCTAssertNil(app.pendingServiceRestart)
+            XCTAssertEqual(try serviceActions(), [])
+            XCTAssertEqual(app.history.entries.map(\.kind), [.upgrade])
+        }
+    }
+
+    func testServiceHealthSkipsRestartWhenRedisRecoversDuringConfirmation() async throws {
+        let progress = try await upgradeRedisAndStopService()
+        let change = try XCTUnwrap(progress.upgradeImpact?.serviceHealth?.changes.first)
+        app.requestServiceRestart(change, progressID: progress.id)
+        let request = try XCTUnwrap(app.pendingServiceRestart?.request)
+        try "started".write(to: file("redis-status"), atomically: true, encoding: .utf8)
+        await app.confirmServiceRestart(request.id)
+        XCTAssertEqual(try serviceActions(), [])
+        XCTAssertEqual(app.history.entries.map(\.kind), [.upgrade])
+        XCTAssertEqual(app.services.services.first?.status, .started)
+        XCTAssertFalse(app.canRequestRestart(change, progressID: progress.id))
+    }
+
+    func testServiceHealthRefusesRestartIfTheRecheckFails() async throws {
+        let progress = try await upgradeRedisAndStopService()
+        let change = try XCTUnwrap(progress.upgradeImpact?.serviceHealth?.changes.first)
+        app.requestServiceRestart(change, progressID: progress.id)
+        let request = try XCTUnwrap(app.pendingServiceRestart?.request)
+        try Data().write(to: file("no-services"))
+        await app.confirmServiceRestart(request.id)
+        XCTAssertEqual(try serviceActions(), [])
+        XCTAssertNotNil(app.services.error)
+        XCTAssertEqual(app.history.entries.map(\.kind), [.upgrade])
+        XCTAssertFalse(app.canRequestRestart(change, progressID: progress.id))
+    }
+
+    func testServiceHealthConfirmationCannotMoveToAnotherHomebrew() async throws {
+        let progress = try await upgradeRedisAndStopService()
+        let change = try XCTUnwrap(progress.upgradeImpact?.serviceHealth?.changes.first)
+        app.requestServiceRestart(change, progressID: progress.id)
+        let request = try XCTUnwrap(app.pendingServiceRestart?.request)
+        let other = try FakeBrew(overrides: Self.fixture)
+        defer { other.cleanUp() }
+        try Self.initial.write(to: other.directory.appendingPathComponent("inventory"), atomically: true, encoding: .utf8)
+        try "none".write(to: other.directory.appendingPathComponent("redis-status"), atomically: true, encoding: .utf8)
+        let changed = await app.changeHomebrewPath(other.executable.path)
+        XCTAssertTrue(changed.valid)
+        XCTAssertEqual(app.services.services.first?.status, .stopped)
+        await app.confirmServiceRestart(request.id)
+        XCTAssertFalse(app.canRequestRestart(change, progressID: progress.id))
+        XCTAssertEqual(try serviceActions(), [])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: other.directory.appendingPathComponent("service-actions").path))
+        XCTAssertEqual(app.history.entries.map(\.kind), [.upgrade])
+    }
+
+    func testServiceHealthDoesNotUseCachedStoppedStatusAfterFailedRead() async throws {
+        try "stopped".write(to: file("redis-status"), atomically: true, encoding: .utf8)
+        await app.services.refresh()
+        XCTAssertEqual(app.services.services.first?.status, .stopped)
+        try "started".write(to: file("redis-status"), atomically: true, encoding: .utf8)
+        try Data().write(to: file("fail-service-read"))
+        let progress = try await upgradeRedisAndStopService()
+        XCTAssertNotNil(app.services.error)
+        XCTAssertEqual(progress.upgradeImpact?.serviceHealth?.isIncomplete, true)
+        XCTAssertEqual(progress.upgradeImpact?.serviceHealth?.changes, [])
+    }
+
+    func testServiceHealthUsesFreshBaselineAndSurvivesPartialFailure() async throws {
+        try "stopped".write(to: file("redis-status"), atomically: true, encoding: .utf8)
+        await app.services.refresh()
+        try "started".write(to: file("redis-status"), atomically: true, encoding: .utf8)
+        try Data().write(to: file("stop-redis"))
+        try Data().write(to: file("fail-iterm2"))
+        try select("formula:jq", "formula:redis", "cask:iterm2")
+        await app.upgradeSelected(try selection())
+        XCTAssertEqual(app.operations.progress?.status, .failed)
+        XCTAssertEqual(app.operations.progress?.upgradeImpact?.serviceHealth?.changes.map(\.name), ["redis"])
+        XCTAssertEqual(app.history.entries.compactMap { $0.upgradeImpact?.serviceHealth }.count, 1)
+        XCTAssertEqual(try serviceActions(), [])
     }
 
     func testMixedConfirmedSelectionChangesOnlyThreeOfSevenPackages() async throws {
@@ -242,6 +658,29 @@ final class SelectedUpgradeTests: XCTestCase {
         XCTAssertEqual(app.operations.progress?.selectedUpgradeResults?.map(\.id), ["cask:redis"])
     }
 
+    func testChangedCaskAfterFormulaNeedsANewConfirmation() async throws {
+        try select("formula:jq", "cask:iterm2")
+        let approved = try selection()
+        _ = try await app.client.upgradePreview(for: approved.items, installation: approved.installation)
+        XCTAssertEqual(approved.items.last?.latestVersion, "2.0")
+        try Data().write(to: file("new-iterm"))
+        await app.upgradeSelected(approved)
+
+        XCTAssertEqual(try commands(), ["upgrade|--formula|jq"])
+        let item = try row("cask:iterm2")
+        XCTAssertEqual(item.installedVersions, ["1.0"])
+        XCTAssertEqual(item.latestVersion, "3.0")
+        let results = try XCTUnwrap(app.operations.progress?.selectedUpgradeResults)
+        XCTAssertEqual(results.map(\.outcome), [.updated(from: ["1.0"], to: "2.0"), .notRun])
+        let reopened = await HistoryStore(directory: harness.directory)
+        XCTAssertEqual(reopened.entries.count, 1)
+        XCTAssertEqual(reopened.entries.first?.selectedUpgradeResults, results)
+        let fresh = try XCTUnwrap(app.updates.singleUpgradeForConfirmation(item))
+        await app.upgradeSelected(fresh)
+        XCTAssertEqual(try commands(), ["upgrade|--formula|jq", "upgrade|--cask|iterm2"])
+        XCTAssertEqual(app.operations.progress?.selectedUpgradeResults?.first?.outcome, .updated(from: ["1.0"], to: "3.0"))
+    }
+
     func testNewPinInvalidatesTheWholeConfirmation() async throws {
         try select("formula:redis", "cask:iterm2")
         let original = try selection()
@@ -264,21 +703,160 @@ final class SelectedUpgradeTests: XCTestCase {
         XCTAssertEqual(app.updates.selectedIDs, ["cask:iterm2"])
     }
 
+    func testPreviewFlagsOnlyRelevantAmbiguousServiceNames() async throws {
+        try Data().write(to: file("duplicate-redis"))
+        try Self.initial.replacingOccurrences(of: "formula redis ", with: "formula a/tap/redis ")
+            .write(to: file("inventory"), atomically: true, encoding: .utf8)
+        await app.updates.refresh()
+        for name in ["a/tap/redis", "jq"] {
+            let selected = try XCTUnwrap(app.updates.singleUpgradeForConfirmation(row("formula:" + name)))
+            let preview = try await app.client.upgradePreview(for: selected.items, installation: selected.installation)
+            XCTAssertEqual(preview.servicesIncomplete, name == "a/tap/redis")
+            XCTAssertFalse(preview.dependenciesIncomplete)
+            XCTAssertTrue(preview.runningServices.isEmpty)
+        }
+        XCTAssertEqual(try commands(), [])
+    }
+
+    func testPreviewReadsOnceWithoutChangingSelectionInventoryOrHistory() async throws {
+        try Self.withDependency.write(to: file("inventory"), atomically: true, encoding: .utf8)
+        try select("formula:jq", "formula:redis", "cask:iterm2")
+        let selected = try selection()
+        let lastCheck = app.updates.lastChecked
+        try Data().write(to: file("preview-calls"))
+        let preview = try await app.client.upgradePreview(for: selected.items, installation: selected.installation)
+        let reads = try String(contentsOf: file("preview-calls"), encoding: .utf8)
+            .split(separator: "\n").filter { $0 != "--prefix" && $0 != "--version" }
+        XCTAssertEqual(reads.sorted(), ["info --installed --json=v2", "outdated --json=v2", "services list --json"])
+        XCTAssertEqual(selected.items.map(preview.displayName), ["jq", "redis", "iTerm2"])
+        XCTAssertEqual(preview.dependencies.map(\.id), ["formula:openssl@3"])
+        XCTAssertEqual(preview.dependencies.first?.currentVersion, "3.5.0")
+        XCTAssertEqual(preview.dependencies.first?.latestVersion, "3.5.1")
+        XCTAssertFalse(preview.dependenciesIncomplete)
+        XCTAssertEqual(preview.runningServices.map(\.name), ["redis"])
+        XCTAssertFalse(preview.servicesIncomplete)
+        XCTAssertEqual(try selection(), selected)
+        XCTAssertEqual(app.updates.lastChecked, lastCheck)
+        XCTAssertNil(app.operations.progress)
+        XCTAssertTrue(app.history.entries.isEmpty)
+        XCTAssertEqual(try commands(), [])
+        try assertChangedOnly([], from: Self.withDependency)
+    }
+
+    func testIgnoredDependencyCanAppearInPreviewButNeverBecomesATarget() async throws {
+        try Self.withDependency.write(to: file("inventory"), atomically: true, encoding: .utf8)
+        await app.updates.refresh()
+        app.updates.setVisibility(.ignoreVersion, for: try row("formula:openssl@3"))
+        app.updates.setVisibility(.snooze, for: try row("formula:redis"))
+        let all = try XCTUnwrap(app.updates.upgradeAllForConfirmation())
+        let request = ConfirmationRequest.upgradeSelection(all, all: true)
+        let preview = try await app.client.upgradePreview(for: all.items, installation: all.installation)
+        XCTAssertEqual(preview.dependencies.map(\.id), ["formula:openssl@3"])
+        XCTAssertTrue(preview.runningServices.isEmpty)
+        XCTAssertEqual(request.commands, ["brew upgrade --formula jq wget", "brew upgrade --cask redis iterm2 firefox"])
+        XCTAssertEqual(app.updates.ignoredCount, 2)
+        XCTAssertEqual(app.updates.upgradeAllForConfirmation(), all)
+        XCTAssertEqual(try commands(), [])
+        try assertChangedOnly([], from: Self.withDependency)
+    }
+
+    func testPreviewDistinguishesUnavailableDataFromInvalidTargets() async throws {
+        try select("formula:redis")
+        let selected = try selection()
+        try Data().write(to: file("no-info"))
+        try Data().write(to: file("no-services"))
+        let partial = try await app.client.upgradePreview(for: selected.items, installation: selected.installation)
+        XCTAssertTrue(partial.dependenciesIncomplete)
+        XCTAssertTrue(partial.servicesIncomplete)
+        XCTAssertTrue(partial.runningServices.isEmpty)
+        try Self.initial.replacingOccurrences(of: "formula redis 1.0 false", with: "formula redis 1.0 true")
+            .write(to: file("inventory"), atomically: true, encoding: .utf8)
+        do {
+            _ = try await app.client.upgradePreview(for: selected.items, installation: selected.installation)
+            XCTFail("Pinned targets require a fresh selection")
+        } catch {}
+        try Data().write(to: file("read-error"))
+        do {
+            _ = try await app.client.upgradePreview(for: selected.items, installation: selected.installation)
+            XCTFail("A failed outdated read must not reuse the cached list")
+        } catch {}
+        XCTAssertTrue(app.history.entries.isEmpty)
+        XCTAssertEqual(try commands(), [])
+    }
+
+    func testClosingDuringPreviewStopsTheReadAndCannotStartAnUpgrade() async throws {
+        try Data().write(to: file("slow-info"))
+        let snapshot = try XCTUnwrap(app.updates.upgradeAllForConfirmation())
+        let request = ConfirmationRequest.upgradeSelection(snapshot, all: true)
+        let window = try await harness.host(ConfirmationDialogView(
+            request: request, onCancel: {}, onConfirm: { XCTFail("Confirmed during preview") }
+        ), settle: .milliseconds(50))
+        let deadline = ContinuousClock.now + .seconds(5)
+        while !FileManager.default.fileExists(atPath: file("info-pid").path), ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let pid = try XCTUnwrap(pid_t(String(contentsOf: file("info-pid"), encoding: .utf8)
+            .trimmingCharacters(in: .whitespacesAndNewlines)))
+        XCTAssertEqual(kill(pid, 0), 0)
+        window.contentView = nil
+        while kill(pid, 0) == 0, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertNotEqual(kill(pid, 0), 0)
+        XCTAssertEqual(app.updates.upgradeAllForConfirmation(), snapshot)
+        XCTAssertTrue(app.history.entries.isEmpty)
+        XCTAssertEqual(try commands(), [])
+        try assertChangedOnly([])
+    }
+
     func testSelectionAndConfirmationRenderInBothThemesWithoutRunningAnything() async throws {
         app.state.select(.updates)
+        try Self.withDependency.write(to: file("inventory"), atomically: true, encoding: .utf8)
         try select("formula:jq", "formula:redis", "cask:iterm2")
         let request = ConfirmationRequest.upgradeSelection(try selection())
         for appearance in [NSAppearance.Name.darkAqua, .aqua] {
             let theme = appearance == .darkAqua ? "dark" : "light"
             let window = try await harness.host(RootView(), appearance: appearance, settle: .milliseconds(150))
             XCTAssertTrue(try harness.snapshot(window, named: "updates-selected-\(theme)").hasVisibleContent)
+            let size = CGSize(width: 720, height: 640)
             let dialog = try await harness.host(
-                ConfirmationDialogView(request: request, onCancel: {}, onConfirm: {}).frame(width: 720, height: 420),
-                size: CGSize(width: 720, height: 420), appearance: appearance, settle: .milliseconds(150)
+                ConfirmationDialogView(request: request, onCancel: {}, onConfirm: {})
+                    .frame(width: size.width, height: size.height),
+                size: size, appearance: appearance, settle: .milliseconds(550)
             )
             XCTAssertTrue(try harness.snapshot(dialog, named: "confirm-selected-\(theme)").hasVisibleContent)
+            dialog.contentView = nil
+        }
+        app.updates.clearSelection()
+        let all = try XCTUnwrap(app.updates.upgradeAllForConfirmation())
+        let compact = try await harness.host(
+            ConfirmationDialogView(request: .upgradeSelection(all, all: true), onCancel: {}, onConfirm: {})
+                .frame(width: 720, height: 420),
+            size: CGSize(width: 720, height: 420), settle: .milliseconds(550)
+        )
+        let scrolls = harness.scrollViews(in: try XCTUnwrap(compact.contentView))
+        XCTAssertTrue(scrolls.contains { ($0.documentView?.bounds.height ?? 0) > $0.contentView.bounds.height })
+        XCTAssertTrue(try harness.snapshot(compact, named: "confirm-all-compact").hasVisibleContent)
+        compact.contentView = nil
+        try assertChangedOnly([], from: Self.withDependency)
+        XCTAssertEqual(try commands(), [])
+    }
+
+    func testPreviewRejectsAnotherInstallationWithIdenticalVersions() async throws {
+        let selected = try XCTUnwrap(app.updates.singleUpgradeForConfirmation(row("cask:redis")))
+        let first = try await app.client.upgradePreview(for: selected.items, installation: selected.installation)
+        XCTAssertTrue(first.runningServices.isEmpty, "redis cask is not the service formula")
+        let other = try FakeBrew(overrides: Self.fixture)
+        defer { other.cleanUp() }
+        try Self.initial.write(to: other.directory.appendingPathComponent("inventory"), atomically: true, encoding: .utf8)
+        _ = await app.changeHomebrewPath(other.executable.path)
+        XCTAssertFalse(app.updates.stillAvailable(selected))
+        do {
+            _ = try await app.client.upgradePreview(for: selected.items, installation: selected.installation)
+            XCTFail("The same name and version cannot authorize a different installation")
+        } catch let error as BrewweryError {
+            XCTAssertEqual(error.code, .homebrewChanged)
         }
         XCTAssertEqual(try commands(), [])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: other.directory.appendingPathComponent("upgrades").path))
     }
 
     func testFiltersLimitBulkSelectionWithoutChangingTotals() async throws {
@@ -351,7 +929,14 @@ final class SelectedUpgradeTests: XCTestCase {
         // The library still holds the seven original rows. Only a fresh read sees OpenSSL.
         await app.library.loadAll()
         try Self.withDependency.write(to: file("inventory"), atomically: true, encoding: .utf8)
-        let remaining = try await failAfterJQ()
+        try select("formula:jq", "formula:redis", "cask:iterm2")
+        let original = try selection()
+        let preview = try await app.client.upgradePreview(for: original.items, installation: original.installation)
+        XCTAssertEqual(preview.dependencies.map(\.id), ["formula:openssl@3"])
+        XCTAssertEqual(try commands(), [])
+        try Data().write(to: file("fail-redis"))
+        await app.upgradeSelected(original)
+        let remaining = try XCTUnwrap(app.operations.progress?.remainingUpgrade)
         XCTAssertEqual(try commands(), ["upgrade|--formula|jq|redis"])
         try assertChangedOnly(["formula:jq", "formula:openssl@3"], from: Self.withDependency)
         XCTAssertEqual(app.updates.selectedIDs, ["formula:redis", "cask:iterm2"])
@@ -766,6 +1351,70 @@ final class SelectedUpgradeTests: XCTestCase {
         XCTAssertNil(unknown.first?.receipts.first?.remaining)
         XCTAssertNil(app.operations.progress?.remainingUpgrade)
         XCTAssertTrue(app.history.entries.allSatisfy { $0.remainingUpgrade == nil })
+    }
+
+    func testPartialCancellationAgreesWithSavedSnapshotsAndServiceHealth() async throws {
+        try Self.withDependency.write(to: file("inventory"), atomically: true, encoding: .utf8)
+        await app.prepare()
+        await app.snapshots.load()
+        await app.captureSnapshot()
+        try Data().write(to: file("stop-redis"))
+        try Data().write(to: file("hold-after-redis"))
+        try select("formula:jq", "formula:redis", "cask:iterm2")
+        let approved = try selection()
+        let preview = try await app.client.upgradePreview(for: approved.items, installation: approved.installation)
+        XCTAssertEqual(preview.dependencies.map(\.id), ["formula:openssl@3"])
+        let task = Task { await app.upgradeSelected(approved) }
+        defer { task.cancel() }
+        let deadline = ContinuousClock.now + .seconds(5)
+        while !FileManager.default.fileExists(atPath: file("redis-finished").path) {
+            guard ContinuousClock.now < deadline else { return XCTFail("Redis did not finish") }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        await app.operations.cancel(id: try XCTUnwrap(app.operations.progress?.id))
+        await task.value
+        XCTAssertFalse(app.operations.isRunning)
+        XCTAssertEqual(try commands(), ["upgrade|--formula|jq|redis"])
+        XCTAssertEqual(try serviceActions(), [])
+        let updated = SelectedUpgradeResult.Outcome.updated(from: ["1.0"], to: "2.0")
+        let results = try XCTUnwrap(app.operations.progress?.selectedUpgradeResults)
+        XCTAssertEqual(results.map(\.outcome), [updated, updated, .notRun])
+        let history = await HistoryStore(directory: harness.directory)
+        XCTAssertEqual(history.entries.map(\.status), [.cancelled])
+        XCTAssertEqual(history.entries.first?.selectedUpgradeResults, results)
+        let impact = try XCTUnwrap(history.entries.first?.upgradeImpact)
+        XCTAssertEqual(impact.changes.map(\.id), ["formula:openssl@3"])
+        XCTAssertEqual(impact.serviceHealth?.changes.map(\.name), ["redis"])
+        await app.captureSnapshot()
+        let snapshots = SnapshotsModel(directory: harness.directory)
+        await snapshots.load()
+        let report = try XCTUnwrap(snapshots.comparison)
+        XCTAssertEqual(Set(report.packages.filter { $0.change == .changed }.map(\.id)),
+                       ["formula:jq", "formula:redis", "formula:openssl@3"])
+        XCTAssertEqual(snapshots.before?.services["redis"], .started)
+        XCTAssertEqual(snapshots.after?.services["redis"], .stopped)
+    }
+
+    func testPreflightCancellationMatchesHistoryWithoutLaunchingAnyGroup() async throws {
+        try Data().write(to: file("hold-service"))
+        try select("formula:jq", "formula:redis", "cask:iterm2")
+        let approved = try selection()
+        let task = Task { await app.upgradeSelected(approved) }
+        defer { task.cancel() }
+        try await waitForServiceRead()
+        XCTAssertNil(app.operations.progress)
+        await app.operations.cancel()
+        try Data().write(to: file("release-service"))
+        await task.value
+        XCTAssertFalse(app.operations.isRunning)
+        XCTAssertEqual(try commands(), [])
+        try assertChangedOnly([])
+        XCTAssertEqual(app.operations.progress?.status, .cancelled)
+        XCTAssertEqual(app.operations.progress?.selectedUpgradeResults?.map(\.outcome), [.notRun, .notRun, .notRun])
+        let reopened = await HistoryStore(directory: harness.directory)
+        XCTAssertEqual(reopened.entries.map(\.status), [.cancelled])
+        XCTAssertEqual(reopened.entries.first?.error?.code, .operationCancelled)
+        XCTAssertEqual(reopened.entries.first?.selectedUpgradeResults, app.operations.progress?.selectedUpgradeResults)
     }
 
     func testCancelStopsTheSelectionAndASecondRequestCannotOverlap() async throws {

@@ -101,16 +101,21 @@ extension AppEnvironment {
             // outdated/pin check last so a slow inventory read cannot stale the confirmation.
             async let formulae = try? self.client.installedFormulae()
             async let casks = try? self.client.installedCasks()
+            async let serviceRead = try? self.client.services()
             let before: UpgradeImpact.Inventory = await (formulae, casks)
-            guard await self.updates.revalidate(selection) else {
-                self.state.show(Toast(tone: .info, title: "Selection could not be verified",
-                                      description: "Review the updated list before trying again."))
-                return
-            }
+            let servicesBefore = await serviceRead
             var receipts: [PackageKind: UUID] = [:]
             var lastReceipt: UUID?
             for command in selection.commands {
                 guard !Task.isCancelled, case .upgradeSelected(let kind, let names) = command else { break }
+                // Validate the entire plan first, then only groups still to run. The
+                // first command may have changed versions or removed a later target.
+                guard await self.updates.revalidate(selection, excluding: Set(receipts.keys)) else {
+                    self.state.show(Toast(tone: .info, title: "Selection could not be verified",
+                                          description: "Review the updated list before trying again."))
+                    if lastReceipt == nil { return }
+                    break
+                }
                 let target = names.joined(separator: ", ")
                 let receipt = UUID()
                 receipts[kind] = receipt
@@ -132,7 +137,8 @@ extension AppEnvironment {
             // A failing command can already have upgraded some names. Read the actual state once.
             let inventory = await self.invalidateAfterPackageChange()
             self.operations.finishUpgradeSelection(id, installation: selection.installation, items: selection.items,
-                                                  before: before, after: inventory)
+                                                  before: before, after: (inventory.formulae, inventory.casks),
+                                                  servicesBefore: servicesBefore, servicesAfter: inventory.services)
             if let lastReceipt, let progress = self.operations.progress, let results = progress.selectedUpgradeResults {
                 self.history.recordUpgradeResults(results, selectionID: id, commands: receipts, last: lastReceipt,
                                                   remaining: progress.remainingUpgrade, impact: progress.upgradeImpact)
@@ -191,14 +197,16 @@ extension AppEnvironment {
 
     // MARK: - Services
 
-    func performServiceAction(_ action: ServiceAction, on name: String) async {
+    func performServiceAction(_ action: ServiceAction, on name: String,
+                              preflight: (@MainActor () async throws(BrewweryError) -> Void)? = nil) async {
         await runOperation(
             .service(action: action, name: name),
             kind: .service,
             historyKind: .service,
             target: name,
             successTitle: action.successTitle(name),
-            failureTitle: { error in action.failureTitle(name, code: error.code) }
+            failureTitle: { error in action.failureTitle(name, code: error.code) },
+            preflight: preflight
         )
     }
 

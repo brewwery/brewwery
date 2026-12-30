@@ -146,12 +146,7 @@ struct ServicesView: View {
     ) -> some View {
         Button {
             pending = (action, service.name)
-            confirmation = ConfirmationRequest(
-                title: action.confirmationTitle(service.name),
-                message: "Brewwery will run",
-                command: HomebrewCommand.service(action: action, name: service.name).displayCommand(),
-                confirmLabel: action.label
-            )
+            confirmation = .service(action, name: service.name)
         } label: {
             Text(action.label)
         }

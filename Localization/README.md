@@ -9,9 +9,9 @@ source language; the keys are the English strings as they appear in the code.
 | --- | --- | --- |
 | English | `en` | Source |
 | German | `de` | Shipped |
-| French | `fr` | Planned for the next version |
-| Spanish | `es` | Planned for the next version |
-| Portuguese | `pt` | Planned for the next version |
+| French | `fr` | Shipped |
+| Spanish | `es` | Shipped |
+| Portuguese | `pt` | Shipped |
 
 Dutch, Danish, Polish, Japanese, Korean and Hebrew — the other languages of brewwery.com — may
 follow later.

@@ -47,8 +47,10 @@ final class AppEnvironment {
     let library: PackageLibrary
     let updates: UpdatesModel
     let services: ServicesModel
+    private(set) var pendingServiceRestart: ServiceRestart?
     let taps: TapsModel
     let cleanup: CleanupModel
+    let snapshots: SnapshotsModel
     let doctor: DoctorModel
     let brewfile: BrewfileModel
     let updater: AppUpdateController
@@ -84,6 +86,7 @@ final class AppEnvironment {
         self.services = ServicesModel(client: client)
         self.taps = TapsModel(client: client, operations: operations)
         self.cleanup = CleanupModel(client: client)
+        self.snapshots = SnapshotsModel(directory: ignoredUpdates.directory)
         self.doctor = DoctorModel(client: client)
         self.brewfile = BrewfileModel(client: client)
         self.updater = AppUpdateController(settings: settings, driver: updateDriver)
@@ -176,7 +179,70 @@ final class AppEnvironment {
         return result
     }
 
+    // MARK: - Post-upgrade service recovery
+
+    struct ServiceRestart {
+        let request: ConfirmationRequest
+        let progressID: UUID
+        let installation: HomebrewInstallation
+        let service: BrewService
+        let formulaID: String
+    }
+
+    func canRequestRestart(_ change: ServiceHealth.Change, progressID: UUID) -> Bool {
+        guard let progress = operations.progress, progress.id == progressID,
+              let installation = progress.upgradeInstallation, installation == updates.installation,
+              progress.upgradeImpact?.serviceHealth?.changes.contains(change) == true,
+              progress.restartFormulaIDs[change.name] != nil,
+              !operations.isRunning, !isPreparing, recovery == .none, homebrewCheckPhase == nil,
+              !services.isLoading, services.error == nil, pendingServiceRestart == nil else { return false }
+        return services.services.filter { $0.name == change.name }.map(\.status) == [change.after]
+    }
+
+    func requestServiceRestart(_ change: ServiceHealth.Change, progressID: UUID) {
+        guard canRequestRestart(change, progressID: progressID),
+              let installation = operations.progress?.upgradeInstallation,
+              let formulaID = operations.progress?.restartFormulaIDs[change.name],
+              let service = services.services.first(where: { $0.name == change.name }) else { return }
+        pendingServiceRestart = ServiceRestart(request: .service(.restart, name: service.name),
+                                               progressID: progressID, installation: installation, service: service,
+                                               formulaID: formulaID)
+    }
+
+    func cancelServiceRestart() {
+        pendingServiceRestart = nil
+    }
+
+    func confirmServiceRestart(_ id: UUID) async {
+        guard let pending = pendingServiceRestart, pending.request.id == id else { return }
+        pendingServiceRestart = nil
+        let service = pending.service
+        await HomebrewInstallation.$expected.withValue(pending.installation) {
+            await performServiceAction(.restart, on: service.name) { () async throws(BrewweryError) in
+                // The same short service name may now refer to a different tap.
+                guard self.operations.progress?.id == pending.progressID, self.recovery == .none,
+                      self.updates.installation == pending.installation,
+                      let installed = try? await self.client.installedFormulae(),
+                      ServiceHealth.uniqueFormulaIDs(in: installed)[service.name] == pending.formulaID,
+                      let current = await self.services.refreshSnapshot(),
+                      current.filter({ $0.name == service.name }) == [service],
+                      !Task.isCancelled else { throw .serviceStatusChanged }
+            }
+        }
+    }
+
     // MARK: - Shared operation plumbing
+
+    var canCaptureSnapshot: Bool {
+        !isPreparing && !system.isHomebrewMissing && recovery == .none && !operations.isRunning &&
+            homebrewCheckPhase == nil && !snapshots.isCapturing && snapshots.store.isLoaded &&
+            snapshots.store.persistenceError == nil && !snapshots.store.hasUnsavedChanges
+    }
+
+    func captureSnapshot() async {
+        guard canCaptureSnapshot else { return }
+        await snapshots.capture(using: operations)
+    }
 
     /// Runs a streaming operation, records it in history, raises the matching toast and
     /// returns whether it succeeded.
@@ -245,6 +311,10 @@ final class AppEnvironment {
             }
             return succeeded
         } catch {
+            if error.code == .serviceStatusChanged {
+                state.show(Toast(tone: .info, title: "Restart skipped", description: "\(error.friendlyMessage)"))
+                return false
+            }
             if error.code == .brewfileChanged {
                 state.show(Toast(tone: .info, title: "Brewfile install stopped", description: "\(error.friendlyMessage)"))
                 return false
@@ -253,7 +323,7 @@ final class AppEnvironment {
                 HistoryEntry(
                     id: id,
                     kind: historyKind,
-                    status: .failed,
+                    status: error.code == .operationCancelled ? .cancelled : .failed,
                     title: String(localized: failureTitle(error)),
                     command: displayCommand,
                     target: target,
@@ -372,21 +442,21 @@ final class AppEnvironment {
         async let savedHistory = history.flushPersistence()
         async let savedFavorites = favorites.flushPersistence()
         async let savedIgnored = ignoredUpdates.flushPersistence()
-        let results = await (savedHistory, savedFavorites, savedIgnored, savedNotifications)
-        return results.0 && results.1 && results.2 && results.3
+        async let savedSnapshots = snapshots.store.flushPersistence()
+        let results = await (savedHistory, savedFavorites, savedIgnored, savedNotifications, savedSnapshots)
+        return results.0 && results.1 && results.2 && results.3 && results.4
     }
 
     /// Refreshes the caches that a package mutation invalidates.
     @discardableResult
-    func invalidateAfterPackageChange() async -> (formulae: [Formula]?, casks: [Cask]?) {
+    func invalidateAfterPackageChange() async -> (formulae: [Formula]?, casks: [Cask]?, services: [BrewService]?) {
         cleanup.invalidate()
         // Reconcile partial changes even when the mutation's calling task was cancelled.
         return await Task {
-            async let serviceRead: Void = services.refresh()
+            async let serviceRead = services.refreshSnapshot()
             let inventory = await library.loadAll()
             await updates.refresh()
-            await serviceRead
-            return inventory
+            return await (inventory.formulae, inventory.casks, serviceRead)
         }.value
     }
 }

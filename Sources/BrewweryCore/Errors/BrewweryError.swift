@@ -45,6 +45,7 @@ public extension BrewweryError {
             .permissionDenied: String(localized: "Brewwery does not have permission to access this path or command."),
             .unsupportedPlatform: String(localized: "Brewwery currently supports macOS only."),
             .serviceCommandFailed: String(localized: "Homebrew could not complete the service action."),
+            .serviceStatusChanged: String(localized: "Service status changed or could not be verified. Nothing was restarted."),
             .updatesParseFailed: String(localized: "Brewwery could not read the outdated package list from Homebrew."),
             .invalidPackageName: String(localized: "This package name contains unsupported characters."),
             .invalidServiceName: String(localized: "This service name contains unsupported characters."),
@@ -85,6 +86,7 @@ public extension BrewweryError {
 
     static let homebrewChanged = BrewweryError(code: .homebrewChanged, message: "Homebrew installation mismatch.")
     static let brewfileChanged = BrewweryError(code: .brewfileChanged, message: "Brewfile comparison changed.")
+    static let serviceStatusChanged = BrewweryError(code: .serviceStatusChanged, message: "Service status changed.")
 
     static func commandFailed(_ raw: String) -> BrewweryError {
         BrewweryError(code: .brewCommandFailed, message: "command failed: \(raw)", raw: raw.isEmpty ? nil : raw)

@@ -12,6 +12,7 @@ public struct UpgradeImpact: Codable, Hashable, Sendable {
 
     public let changes: [Change]
     public let isIncomplete: Bool
+    public internal(set) var serviceHealth: ServiceHealth?
 
     public typealias Inventory = (formulae: [Formula]?, casks: [Cask]?)
 

@@ -11,7 +11,6 @@ struct UpdatesView: View {
     @Environment(AppEnvironment.self) private var brewwery
 
     private enum Pending: Equatable {
-        case upgradeSelected(UpgradeSelection)
         case metadata
         case unpin(String)
     }
@@ -42,10 +41,14 @@ struct UpdatesView: View {
                 await updates.refresh()
             }
         }
-        .confirmation($confirmation, isWorking: brewwery.operations.isRunning) { _ in
-            guard let action = pending else { return }
+        .confirmation($confirmation, isWorking: brewwery.operations.isRunning) { request in
+            let action = pending
             pending = nil
-            Task { await confirm(action) }
+            if let selection = request.upgrade {
+                Task { await brewwery.upgradeSelected(selection) }
+            } else if let action {
+                Task { await confirm(action) }
+            }
         }
     }
 
@@ -78,7 +81,6 @@ struct UpdatesView: View {
 
             ActionButton(title: "Upgrade all", systemImage: "arrow.down.circle", variant: .primary) {
                 guard let selection = updates.upgradeAllForConfirmation() else { return }
-                pending = .upgradeSelected(selection)
                 confirmation = .upgradeSelection(selection, all: true)
             }
             .disabled(isBusy || !updates.canUpgradeAll)
@@ -209,7 +211,6 @@ struct UpdatesView: View {
     private var upgradeSelectionButton: some View {
         ActionButton(title: "Upgrade selected", systemImage: "arrow.down.circle", variant: .primary) {
             guard let selection = updates.selectionForConfirmation() else { return }
-            pending = .upgradeSelected(selection)
             confirmation = .upgradeSelection(selection)
         }
         .disabled(updates.selectedIDs.isEmpty)
@@ -349,18 +350,17 @@ struct UpdatesView: View {
 
     private func request(upgrade update: OutdatedPackage) {
         guard let selection = updates.singleUpgradeForConfirmation(update) else { return }
-        pending = .upgradeSelected(selection)
         confirmation = ConfirmationRequest(
             title: "Upgrade \(update.name)?",
-            message: "Brewwery will run",
-            commands: selection.commands.map { $0.displayCommand() },
+            message: "Selected packages: \(selection.items.count)",
+            upgrade: selection,
+            note: "Homebrew may also update dependencies or packages that depend on them.",
             confirmLabel: "Upgrade"
         )
     }
 
     private func confirm(_ action: Pending) async {
         switch action {
-        case .upgradeSelected(let selection): await brewwery.upgradeSelected(selection)
         case .metadata: await brewwery.refreshHomebrewMetadata()
         case .unpin(let name): await brewwery.setPinned(false, formula: name)
         }
@@ -371,7 +371,7 @@ extension ConfirmationRequest {
     static func upgradeSelection(_ selection: UpgradeSelection, all: Bool = false) -> Self {
         Self(title: all ? "Upgrade all available packages?" : "Upgrade selected packages?",
              message: "Selected packages: \(selection.items.count)",
-             commands: selection.commands.map { $0.displayCommand() },
+             upgrade: selection,
              note: all
                  ? "Pinned and ignored packages are not selected. Homebrew may still update dependencies or dependents."
                  : "Homebrew may also update dependencies or packages that depend on them.",

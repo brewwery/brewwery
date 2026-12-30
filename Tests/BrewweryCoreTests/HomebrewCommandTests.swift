@@ -16,6 +16,8 @@ final class HomebrewCommandTests: XCTestCase {
         XCTAssertEqual(try HomebrewCommand.outdated.arguments(), ["outdated", "--json=v2"])
         XCTAssertEqual(try HomebrewCommand.listTaps.arguments(), ["tap"])
         XCTAssertEqual(try HomebrewCommand.listServices.arguments(), ["services", "list", "--json"])
+        XCTAssertEqual(try HomebrewCommand.installedInfo.arguments(), ["info", "--installed", "--json=v2"])
+        XCTAssertFalse(HomebrewCommand.installedInfo.isMutation)
         XCTAssertEqual(try HomebrewCommand.cellar.arguments(), ["--cellar"])
         XCTAssertEqual(try HomebrewCommand.caskroom.arguments(), ["--caskroom"])
         XCTAssertEqual(try HomebrewCommand.cache.arguments(), ["--cache"])

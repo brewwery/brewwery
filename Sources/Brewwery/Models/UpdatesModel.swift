@@ -218,10 +218,14 @@ final class UpdatesModel {
     }
 
     /// A newly hidden, pinned, removed or changed target requires a fresh confirmation.
-    func revalidate(_ selection: UpgradeSelection) async -> Bool {
-        guard installation == selection.installation, await reload(silently: true),
-              installation == selection.installation else { return false }
-        return ignored.persistenceError == nil && Set(availableUpdates).isSuperset(of: selection.items)
+    func revalidate(_ selection: UpgradeSelection, excluding completed: Set<PackageKind>) async -> Bool {
+        guard installation == selection.installation, await reload(silently: true) else { return false }
+        return stillAvailable(selection, excluding: completed)
+    }
+
+    func stillAvailable(_ selection: UpgradeSelection, excluding completed: Set<PackageKind> = []) -> Bool {
+        installation == selection.installation && ignored.persistenceError == nil
+            && Set(availableUpdates).isSuperset(of: selection.items.filter { !completed.contains($0.kind) })
     }
 
     /// Reads the outdated list. This does **not** refresh Homebrew's metadata.

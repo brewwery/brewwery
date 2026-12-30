@@ -4,7 +4,7 @@ import SwiftUI
 /// Sidebar destinations, in the order and grouping the legacy sidebar used.
 enum Page: String, CaseIterable, Identifiable, Hashable {
     case dashboard, discover, search, favorites, packages, casks, taps, updates
-    case services, cleanup, doctor, brewfile, commands
+    case services, cleanup, doctor, brewfile, snapshots, commands
     case history, settings
 
     var id: String { rawValue }
@@ -23,6 +23,7 @@ enum Page: String, CaseIterable, Identifiable, Hashable {
         case .cleanup: "Cleanup"
         case .doctor: "Doctor"
         case .brewfile: "Brewfile"
+        case .snapshots: "Snapshots"
         case .commands: "Commands"
         case .history: "History"
         case .settings: "Settings"
@@ -44,6 +45,7 @@ enum Page: String, CaseIterable, Identifiable, Hashable {
         case .cleanup: "sparkles"
         case .doctor: "stethoscope"
         case .brewfile: "doc.text"
+        case .snapshots: "camera.viewfinder"
         case .commands: "terminal"
         case .history: "clock.arrow.circlepath"
         case .settings: "gearshape"
@@ -58,7 +60,7 @@ enum Page: String, CaseIterable, Identifiable, Hashable {
 
     static let sections: [Section] = [
         Section(id: "library", title: "Library", pages: [.dashboard, .discover, .search, .favorites, .packages, .casks, .taps, .updates]),
-        Section(id: "system", title: "System", pages: [.services, .cleanup, .doctor, .brewfile, .commands]),
+        Section(id: "system", title: "System", pages: [.services, .cleanup, .doctor, .brewfile, .snapshots, .commands]),
         Section(id: "app", title: "App", pages: [.history, .settings])
     ]
 

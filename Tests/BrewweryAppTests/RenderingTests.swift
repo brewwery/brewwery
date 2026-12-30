@@ -39,6 +39,38 @@ final class RenderingTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(compact.height - wide.height, Metrics.controlHeight * 2)
     }
 
+    func testLongSnapshotTitleAndActionFitAtMinimumWindowWidth() throws {
+        // SwiftPM tests have no compiled main-bundle catalog. Size the actual translations.
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        let data = try Data(contentsOf: root.appendingPathComponent("Localization/Localizable.xcstrings"))
+        let catalog = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let strings = try XCTUnwrap(catalog["strings"] as? [String: [String: Any]])
+        func label(_ key: String, _ language: String) throws -> String {
+            if language == "en" { return key }
+            let translations = try XCTUnwrap(strings[key]?["localizations"] as? [String: [String: Any]])
+            let unit = try XCTUnwrap(translations[language]?["stringUnit"] as? [String: String])
+            return try XCTUnwrap(unit["value"])
+        }
+        let width = Metrics.minimumWindowSize.width - Metrics.sidebarWidth - 2 * Metrics.contentPadding - 1
+        for language in ["en", "de", "es", "fr", "pt"] {
+            let title = try label("Environment snapshots", language)
+            for key in ["Take snapshot", "Taking snapshot...", "Cancelling..."] {
+                let action = try label(key, language)
+                let header = PageHeader(title: "\(title)", filter: .constant("")) {
+                    ActionButton(title: "\(action)", systemImage: "camera", isBusy: key != "Take snapshot") {}
+                }
+                let view = NSHostingController(rootView: header.environment(app))
+                let compact = view.sizeThatFits(in: CGSize(width: width, height: 500))
+                XCTAssertLessThanOrEqual(compact.width, width, "\(language): \(action)")
+                if language == "fr" && key == "Taking snapshot..." {
+                    let wide = view.sizeThatFits(in: CGSize(width: 1400, height: 500))
+                    XCTAssertGreaterThan(compact.height, wide.height)
+                }
+            }
+        }
+    }
+
     func testEveryPageRendersInBothThemes() async throws {
         for appearance in [NSAppearance.Name.darkAqua, .aqua] {
             let theme = appearance == .darkAqua ? "dark" : "light"

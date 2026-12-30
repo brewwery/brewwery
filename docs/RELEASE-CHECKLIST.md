@@ -1,9 +1,9 @@
 # Native Release Checklist
 
-## 1.5.0 scope
+## 1.6.0 scope
 
-Target **1.4.0 / 140 -> 1.5.0 / 150**. Track the local checks and pending release gates
-in [release QA](QA-1.5.0.md). See [release notes](release-notes/v1.5.0.md) for user-facing
+Target **1.5.0 / 150 -> 1.6.0 / 160**. Track the local checks and pending release gates
+in [release QA](QA-1.6.0.md). See [release notes](release-notes/v1.6.0.md) for user-facing
 changes. Do not promote the public feed or downloads until the final DMG is verified.
 
 ## Automated gates
@@ -30,8 +30,15 @@ is a build/test result, not a notarized public release.
 
 - Launch the exact packaged app, confirm Settings/About version and build, credit link,
   licenses, English/German/French/Spanish/Portuguese and both themes.
-- Verify that upgrading from 140 preserves grouped History, Favorites, notification
-  receipts and ignored/snoozed rules. An old group must not invent an upgrade impact.
+- Verify that upgrading from 150 preserves grouped History, Upgrade Impact, Favorites,
+  notification receipts and ignored/snoozed rules. Old entries have no Service Health data.
+- Test upgrade previews for single, selected and all updates. Change a target
+  between groups and ensure the second group cannot run on stale approval.
+  Check for stopped services after a partial upgrade. Restart requires confirmation
+  and must skip a recovered service or a replaced formula.
+- Compare snapshots before and after an upgrade and after relaunch. Cancel a
+  capture and check that nothing was saved. Check that a corrupt archive cannot
+  be overwritten. Select packages sharing a dependency and verify the disk total.
 - Check the menu during an operation, including Services and Recent Activity. Check
   that cancelling a scan leaves no cleanup authorization and changed previews require
   a new review. Verify startup and menu command counts against [startup QA](QA-startup.md).
@@ -75,7 +82,8 @@ is a build/test result, not a notarized public release.
   snapshot; atomic replacement preserves the previous valid file, not unsaved memory.
 - Persistence tests require six main-actor responses during off-main encoding;
   they are not real-device disk latency or throughput benchmarks.
-- The mutation journal also coordinates 1.2.0 processes sharing the same profile. It does
-  not cover Terminal, 1.1.1, or a different profile. Finish earlier operations first.
+- The mutation journal coordinates compatible processes sharing the same profile.
+  Snapshot capture takes a shared read lock. It cannot block changes from Terminal
+  or a different profile. Finish earlier operations first.
 - Configured local bundles may check Sparkle feeds; headless verification does not.
 - A toolchain path fix does not certify the existing installed app or any published DMG.

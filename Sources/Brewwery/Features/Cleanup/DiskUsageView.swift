@@ -71,34 +71,14 @@ struct DiskUsageView: View {
                 category("Caskroom", bytes: report.caskroom, color: BrewweryColor.caskAccent)
                 category("Cache", bytes: report.cache, color: BrewweryColor.success)
             }
-            if !report.largest.isEmpty {
-                Divider().overlay(BrewweryColor.border)
-                Text("Largest packages")
-                    .font(BrewweryFont.panelTitle)
-                    .foregroundStyle(BrewweryColor.foreground)
-                VStack(spacing: Metrics.rowSpacing) {
-                    ForEach(report.largest) { item in
-                        HStack(spacing: Metrics.tightSpacing) {
-                            let isCask = item.reference.kind == .cask
-                            Image(systemName: isCask ? "archivebox" : "shippingbox")
-                                .foregroundStyle(isCask ? BrewweryColor.caskAccent : BrewweryColor.accent)
-                                .frame(width: 18)
-                                .accessibilityHidden(true)
-                            Text(verbatim: item.reference.name)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                                .foregroundStyle(BrewweryColor.foreground)
-                            BrewweryBadge.kind(item.reference.kind)
-                            Spacer()
-                            Text(size(item.bytes)).monospacedDigit()
-                        }
-                        .accessibilityElement(children: .combine)
-                    }
-                }
-            }
             Text("Apps outside Caskroom are excluded. Homebrew estimates savings with brew cleanup -n.")
                 .font(BrewweryFont.caption)
                 .fixedSize(horizontal: false, vertical: true)
+            if !report.packages.isEmpty {
+                Divider().overlay(BrewweryColor.border)
+                @Bindable var model = model
+                DiskPackageList(report: report, selection: $model.selectedPackages, query: model.packageFilter)
+            }
         }
     }
 
@@ -123,5 +103,134 @@ struct DiskUsageView: View {
 
     private func size(_ bytes: Int64) -> String {
         bytes.formatted(.byteCount(style: .file, spellsOutZero: false))
+    }
+}
+
+private struct DiskPackageList: View {
+    let report: DiskUsage
+    @Binding var selection: Set<PackageReference>
+    let query: String
+
+    private var filtered: [DiskUsage.Package] {
+        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty ? report.packages : report.packages.filter { $0.id.localizedCaseInsensitiveContains(text) }
+    }
+
+    var body: some View {
+        let items = filtered
+        VStack(alignment: .leading, spacing: Metrics.rowSpacing) {
+            HStack(spacing: Metrics.tightSpacing) {
+                Text("Packages")
+                    .font(BrewweryFont.panelTitle)
+                    .foregroundStyle(BrewweryColor.foreground)
+                    .accessibilityAddTraits(.isHeader)
+                BrewweryBadge(verbatim: "\(items.count)")
+            }
+            if items.isEmpty {
+                Text("No packages found")
+            } else {
+                BrewweryTable(
+                    accessibilityLabel: "Package sizes", items: items,
+                    columns: [
+                        TableColumnSpec("Package", width: .flexible(minimum: 216, weight: 1)) { item in
+                            Toggle(isOn: Binding(
+                                get: { selection.contains(item.reference) },
+                                set: { selected in
+                                    if selected { selection.insert(item.reference) }
+                                    else { selection.remove(item.reference) }
+                                }
+                            )) {
+                                packageName(item)
+                            }
+                            .toggleStyle(.checkbox)
+                        },
+                        sizeColumn("Size", width: 110) { $0.bytes },
+                        sizeColumn("Dependencies", width: 146) { $0.dependencyBytes },
+                        sizeColumn("Total", width: 110) { $0.total }
+                    ],
+                    rowHeight: 44, maxHeight: 220, activatesOnRowClick: false,
+                    onActivate: { selection.formSymmetricDifference([$0.reference]) }
+                )
+                .frame(height: 40 + CGFloat(min(5, items.count)) * 44)
+            }
+            if !selection.isEmpty {
+                breakdown(report.footprint(for: selection))
+            }
+            if report.packages.contains(where: { $0.dependencyBytes == nil }) {
+                Text("Dependency information is incomplete.")
+                    .font(BrewweryFont.caption)
+                    .foregroundStyle(BrewweryColor.warning)
+            }
+        }
+    }
+
+    private func packageName(_ item: DiskUsage.Package) -> some View {
+        HStack(spacing: Metrics.tightSpacing) {
+            Text(verbatim: item.reference.name)
+                .font(BrewweryFont.controlLabel)
+                .foregroundStyle(BrewweryColor.foreground)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .help(item.reference.name)
+            BrewweryBadge.kind(item.reference.kind).fixedSize()
+        }
+    }
+
+    private func sizeColumn(_ title: LocalizedStringResource, width: CGFloat,
+                            value: @escaping (DiskUsage.Package) -> Int64?) -> TableColumnSpec<DiskUsage.Package> {
+        TableColumnSpec(title, width: .fixed(width), alignment: .trailing) { item in
+            amount(value(item))
+        }
+    }
+
+    private func amount(_ bytes: Int64?) -> some View {
+        Text(bytes?.formatted(.byteCount(style: .file, spellsOutZero: false)) ?? String(localized: "Unknown"))
+            .foregroundStyle(bytes == nil ? BrewweryColor.mutedForeground : BrewweryColor.foreground)
+            .monospacedDigit()
+            .lineLimit(1)
+    }
+
+    private func breakdown(_ footprint: DiskUsage.Footprint) -> some View {
+        VStack(alignment: .leading, spacing: Metrics.tightSpacing) {
+            HStack {
+                Text("\(selection.count) selected")
+                    .font(BrewweryFont.controlLabel)
+                    .foregroundStyle(BrewweryColor.foreground)
+                Button("Clear selection") { selection.removeAll() }
+                    .brewweryButton(.ghost, height: Metrics.compactControlHeight)
+                Spacer()
+                Text("Total")
+                amount(footprint.total).font(BrewweryFont.panelTitle)
+            }
+            HStack {
+                Text("Packages")
+                amount(footprint.bytes)
+                Spacer()
+                Text("Dependencies")
+                amount(footprint.dependencyBytes)
+            }
+            if !footprint.dependencies.isEmpty {
+                Divider().overlay(BrewweryColor.border)
+                ScrollView {
+                    LazyVStack(spacing: Metrics.tightSpacing) {
+                        ForEach(footprint.dependencies) { dependency in
+                            HStack(spacing: Metrics.tightSpacing) {
+                                packageName(dependency)
+                                if footprint.shared.contains(dependency.reference) {
+                                    BrewweryBadge(text: "Shared", tone: .success)
+                                        .help("Counted once across selected packages.")
+                                }
+                                Spacer()
+                                amount(dependency.bytes)
+                            }
+                            .accessibilityElement(children: .combine)
+                        }
+                    }
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(maxHeight: 168)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 }

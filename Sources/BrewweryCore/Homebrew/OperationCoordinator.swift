@@ -14,6 +14,9 @@ public final class OperationProgress {
     let selectionID: UUID?
     public internal(set) var selectedUpgradeResults: [SelectedUpgradeResult]?
     public internal(set) var upgradeImpact: UpgradeImpact?
+    public internal(set) var upgradeInstallation: HomebrewInstallation?
+    // Restart authorization belongs only to the live panel, never to persisted History.
+    package internal(set) var restartFormulaIDs: [String: String] = [:]
     public internal(set) var remainingUpgrade: RemainingUpgrade?
 
     public internal(set) var status: OperationStatus = .running
@@ -57,7 +60,7 @@ public enum OperationOutcome: Sendable {
 /// In addition to Homebrew's resource-specific locks, Brewwery allows one mutation at a time.
 /// A second request
 /// while one is running fails with `OPERATION_IN_PROGRESS` rather than queueing silently.
-/// Reads are unaffected — they never go through the coordinator.
+/// Ordinary reads are unaffected. A saved snapshot reserves the same slot across all three reads.
 @MainActor
 @Observable
 public final class OperationCoordinator {
@@ -66,6 +69,8 @@ public final class OperationCoordinator {
     public private(set) var isCancelling = false
     public var isRunning: Bool { commandRunning || activeSelection != nil }
     public var isUpgradingSelection: Bool { activeSelection != nil }
+    package var isReadingSnapshot: Bool { snapshotTask != nil }
+    private var snapshotTask: Task<EnvironmentSnapshot, Error>?
     private var commandRunning = false
     private var activeSelection: UUID?
     private var startedSelectionKinds = Set<PackageKind>()
@@ -91,6 +96,33 @@ public final class OperationCoordinator {
         return true
     }
 
+    package func captureSnapshot() async throws -> EnvironmentSnapshot {
+        guard !isRunning else { throw BrewweryError.operationInProgress }
+        try Task.checkCancellation()
+        commandRunning = true
+        let task = Task { [client] in try await client.environmentSnapshot() }
+        snapshotTask = task
+        defer {
+            snapshotTask = nil
+            commandRunning = false
+            isCancelling = false
+        }
+        // Drain every child before admitting a mutation, even if the caller went away.
+        let result = await withTaskCancellationHandler {
+            await task.result
+        } onCancel: {
+            task.cancel()
+        }
+        guard !task.isCancelled else { throw CancellationError() }
+        return try result.get()
+    }
+
+    package func cancelSnapshot() {
+        guard let snapshotTask, !isCancelling else { return }
+        isCancelling = true
+        snapshotTask.cancel()
+    }
+
     public func runBuffered(_ command: HomebrewCommand, historyID: UUID? = nil) async throws(BrewweryError) -> ProcessOutput {
         guard !isRunning else { throw .operationInProgress }
         commandRunning = true
@@ -111,14 +143,27 @@ public final class OperationCoordinator {
 
     /// Only the batch's current panel may receive its result, using the inventory read after it stopped.
     public func finishUpgradeSelection(_ id: UUID, installation: HomebrewInstallation, items: [OutdatedPackage],
-                                       before: UpgradeImpact.Inventory, after: UpgradeImpact.Inventory) {
+                                       before: UpgradeImpact.Inventory, after: UpgradeImpact.Inventory,
+                                       servicesBefore: [BrewService]?, servicesAfter: [BrewService]?) {
         guard activeSelection == id, let progress, progress.selectionID == id else { return }
         let results = SelectedUpgradeResult.reconcile(
             items, startedKinds: startedSelectionKinds, formulae: after.formulae, casks: after.casks
         )
         progress.selectedUpgradeResults = results
         if !startedSelectionKinds.isEmpty {
-            progress.upgradeImpact = UpgradeImpact(before: before, after: after, excluding: items)
+            var impact = UpgradeImpact(before: before, after: after, excluding: items)
+            let attempted = results.filter { $0.outcome != .notRun }.map(\.package)
+            let affected = attempted + impact.changes.map(\.package)
+            impact.serviceHealth = ServiceHealth(
+                formulae: Set(affected.filter { $0.kind == .formula }.map(\.name)),
+                before: servicesBefore, after: servicesAfter, installedBefore: before.formulae, installedAfter: after.formulae
+            )
+            progress.upgradeInstallation = installation
+            progress.upgradeImpact = impact
+            if let changes = impact.serviceHealth?.changes, !changes.isEmpty, let installed = after.formulae {
+                let ids = ServiceHealth.uniqueFormulaIDs(in: installed)
+                for change in changes { progress.restartFormulaIDs[change.name] = ids[change.name] }
+            }
         }
         progress.remainingUpgrade = RemainingUpgrade(installation: installation, selection: items, results: results)
     }
@@ -242,6 +287,10 @@ public final class OperationCoordinator {
     public func cancel(id: UUID? = nil) async {
         // A confirmation can outlive the command it was presented for.
         if let id, progress?.id != id || progress?.status != .running { return }
+        if isReadingSnapshot {
+            cancelSnapshot()
+            return
+        }
         if activeSelection != nil { selectionCancelled = true }
         guard let progress, progress.status == .running, !isCancelling else { return }
         isCancelling = true

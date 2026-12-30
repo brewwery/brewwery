@@ -9,7 +9,8 @@ struct ConfirmationRequest: Identifiable, Equatable {
     let message: LocalizedStringResource
     /// The exact command Brewwery will run, rendered monospaced. Never translated.
     let command: String?
-    let commands: [String]
+    let upgrade: UpgradeSelection?
+    var commands: [String] { upgrade?.commands.map { $0.displayCommand() } ?? [] }
     /// Extra consequence text, e.g. the dependency note on uninstall.
     let note: LocalizedStringResource?
     let confirmLabel: LocalizedStringResource
@@ -21,7 +22,7 @@ struct ConfirmationRequest: Identifiable, Equatable {
         title: LocalizedStringResource,
         message: LocalizedStringResource,
         command: String? = nil,
-        commands: [String] = [],
+        upgrade: UpgradeSelection? = nil,
         note: LocalizedStringResource? = nil,
         confirmLabel: LocalizedStringResource
     ) {
@@ -29,7 +30,7 @@ struct ConfirmationRequest: Identifiable, Equatable {
         self.title = title
         self.message = message
         self.command = command
-        self.commands = commands
+        self.upgrade = upgrade
         self.note = note
         self.confirmLabel = confirmLabel
     }
@@ -53,58 +54,19 @@ struct ConfirmationDialogView: View {
                 .onTapGesture { if !isWorking { onCancel() } }
 
             VStack(alignment: .leading, spacing: 0) {
-                HStack(alignment: .top, spacing: Metrics.rowSpacing) {
-                    Image(systemName: "exclamationmark.triangle")
-                        .font(.system(size: 14))
-                        .foregroundStyle(BrewweryColor.accent)
-                        .frame(width: Metrics.controlHeight, height: Metrics.controlHeight)
-                        .background(BrewweryColor.warningBackground)
-                        .clipShape(RoundedRectangle(cornerRadius: Metrics.controlRadius, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: Metrics.controlRadius, style: .continuous)
-                                .strokeBorder(BrewweryColor.warningBorder, lineWidth: 1)
-                        )
-
-                    VStack(alignment: .leading, spacing: Metrics.tightSpacing) {
-                        Text(request.title)
-                            .font(BrewweryFont.cardTitle)
-                            .foregroundStyle(BrewweryColor.foreground)
-
-                        VStack(alignment: .leading, spacing: Metrics.tightSpacing) {
-                            commandSentence
-                            if !request.commands.isEmpty {
-                                ViewThatFits(in: .vertical) {
-                                    commandList
-                                    ScrollView { commandList }
-                                }
-                                .frame(maxHeight: 144, alignment: .topLeading)
-                            }
-                            if let note = request.note {
-                                Text(note)
-                            }
-                        }
-                        .font(BrewweryFont.body)
-                        .foregroundStyle(BrewweryColor.mutedForeground)
-                        .lineSpacing(4)
-                        .fixedSize(horizontal: false, vertical: true)
+                if let selection = request.upgrade {
+                    UpgradePreviewView(request: request, selection: selection) { ready in
+                        buttons(canConfirm: ready)
                     }
+                    .id(request.id)
+                } else {
+                    standardContent
+                    buttons(canConfirm: true)
+                        .padding(.top, Metrics.sectionSpacing)
                 }
-
-                HStack(spacing: Metrics.tightSpacing) {
-                    Spacer()
-                    Button("Cancel", action: onCancel)
-                        .brewweryButton(.secondary)
-                        .keyboardShortcut(.cancelAction)
-                        .disabled(isWorking)
-                    Button(action: onConfirm) { Text(isWorking ? "Working..." : request.confirmLabel) }
-                        .brewweryButton(.primary)
-                        .keyboardShortcut(.defaultAction)
-                        .disabled(isWorking)
-                }
-                .padding(.top, Metrics.sectionSpacing)
             }
             .padding(Metrics.cardSpacing)
-            .frame(maxWidth: 448)
+            .frame(maxWidth: request.upgrade == nil ? 448 : 560)
             .background(BrewweryColor.background)
             .clipShape(RoundedRectangle(cornerRadius: Metrics.cardRadius, style: .continuous))
             .overlay(
@@ -117,16 +79,50 @@ struct ConfirmationDialogView: View {
         .accessibilityLabel(Text(request.title))
     }
 
-    private var commandList: some View {
-        VStack(alignment: .leading, spacing: Metrics.tightSpacing) {
-            ForEach(request.commands, id: \.self) { command in
-                Text(verbatim: command)
-                    .font(BrewweryFont.mono)
+    private var standardContent: some View {
+        HStack(alignment: .top, spacing: Metrics.rowSpacing) {
+            Image(systemName: "exclamationmark.triangle")
+                .font(.system(size: 14))
+                .foregroundStyle(BrewweryColor.accent)
+                .frame(width: Metrics.controlHeight, height: Metrics.controlHeight)
+                .background(BrewweryColor.warningBackground)
+                .clipShape(RoundedRectangle(cornerRadius: Metrics.controlRadius, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: Metrics.controlRadius, style: .continuous)
+                        .strokeBorder(BrewweryColor.warningBorder, lineWidth: 1)
+                )
+
+            VStack(alignment: .leading, spacing: Metrics.tightSpacing) {
+                Text(request.title)
+                    .font(BrewweryFont.cardTitle)
                     .foregroundStyle(BrewweryColor.foreground)
-                    .fixedSize(horizontal: false, vertical: true)
+
+                VStack(alignment: .leading, spacing: Metrics.tightSpacing) {
+                    commandSentence
+                    if let note = request.note {
+                        Text(note)
+                    }
+                }
+                .font(BrewweryFont.body)
+                .foregroundStyle(BrewweryColor.mutedForeground)
+                .lineSpacing(4)
+                .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func buttons(canConfirm: Bool) -> some View {
+        HStack(spacing: Metrics.tightSpacing) {
+            Spacer()
+            Button("Cancel", action: onCancel)
+                .brewweryButton(.secondary)
+                .keyboardShortcut(.cancelAction)
+                .disabled(isWorking)
+            Button(action: onConfirm) { Text(isWorking ? "Working..." : request.confirmLabel) }
+                .brewweryButton(.primary)
+                .keyboardShortcut(.defaultAction)
+                .disabled(isWorking || !canConfirm)
+        }
     }
 
     /// "Brewwery will run `brew install redis`." with the command in monospace.
@@ -169,6 +165,15 @@ extension View {
 }
 
 extension ConfirmationRequest {
+    static func service(_ action: ServiceAction, name: String) -> ConfirmationRequest {
+        ConfirmationRequest(
+            title: action.confirmationTitle(name),
+            message: "Brewwery will run",
+            command: HomebrewCommand.service(action: action, name: name).displayCommand(),
+            confirmLabel: action.label
+        )
+    }
+
     static func pin(_ formula: String, pinned: Bool) -> ConfirmationRequest {
         pinned
             ? ConfirmationRequest(

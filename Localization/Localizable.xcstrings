@@ -1,6 +1,310 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "No comparison": {
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Sin comparar"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Sans comparaison"}},
+        "pt": {"stringUnit": {"state": "translated", "value": "Sem comparação"}},
+        "de": {"stringUnit": {"state": "translated", "value": "Kein Vergleich"}}
+      }
+    },
+    "Snapshots": {
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Instantáneas"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Instantanés"}},
+        "pt": {"stringUnit": {"state": "translated", "value": "Instantâneos"}},
+        "de": {"stringUnit": {"state": "translated", "value": "Momentaufnahmen"}}
+      }
+    },
+    "Environment snapshots": {
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Instantáneas del entorno"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Instantanés de l’environnement"}},
+        "pt": {"stringUnit": {"state": "translated", "value": "Instantâneos do ambiente"}},
+        "de": {"stringUnit": {"state": "translated", "value": "Momentaufnahmen der Umgebung"}}
+      }
+    },
+    "Take snapshot": {
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Crear instantánea"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Créer un instantané"}},
+        "pt": {"stringUnit": {"state": "translated", "value": "Criar instantâneo"}},
+        "de": {"stringUnit": {"state": "translated", "value": "Momentaufnahme erstellen"}}
+      }
+    },
+    "Taking snapshot...": {
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Creando instantánea…"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Création de l’instantané…"}},
+        "pt": {"stringUnit": {"state": "translated", "value": "Criando instantâneo…"}},
+        "de": {"stringUnit": {"state": "translated", "value": "Momentaufnahme wird erstellt …"}}
+      }
+    },
+    "Could not take snapshot": {
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "No se pudo crear la instantánea"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Échec de la création de l’instantané"}},
+        "pt": {"stringUnit": {"state": "translated", "value": "Não foi possível criar o instantâneo"}},
+        "de": {"stringUnit": {"state": "translated", "value": "Momentaufnahme konnte nicht erstellt werden"}}
+      }
+    },
+    "Could not load snapshots": {
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "No se pudieron cargar las instantáneas"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Impossible de charger les instantanés"}},
+        "pt": {"stringUnit": {"state": "translated", "value": "Não foi possível carregar os instantâneos"}},
+        "de": {"stringUnit": {"state": "translated", "value": "Momentaufnahmen konnten nicht geladen werden"}}
+      }
+    },
+    "Loading snapshots...": {
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Cargando instantáneas…"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Chargement des instantanés…"}},
+        "pt": {"stringUnit": {"state": "translated", "value": "Carregando instantâneos…"}},
+        "de": {"stringUnit": {"state": "translated", "value": "Momentaufnahmen werden geladen …"}}
+      }
+    },
+    "No snapshots yet": {
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Aún no hay instantáneas"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Aucun instantané pour le moment"}},
+        "pt": {"stringUnit": {"state": "translated", "value": "Ainda não há instantâneos"}},
+        "de": {"stringUnit": {"state": "translated", "value": "Noch keine Momentaufnahmen"}}
+      }
+    },
+    "Delete snapshot?": {
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "¿Eliminar la instantánea?"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Supprimer l’instantané ?"}},
+        "pt": {"stringUnit": {"state": "translated", "value": "Excluir o instantâneo?"}},
+        "de": {"stringUnit": {"state": "translated", "value": "Momentaufnahme löschen?"}}
+      }
+    },
+    "Delete snapshot": {
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Eliminar instantánea"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Supprimer l’instantané"}},
+        "pt": {"stringUnit": {"state": "translated", "value": "Excluir instantâneo"}},
+        "de": {"stringUnit": {"state": "translated", "value": "Momentaufnahme löschen"}}
+      }
+    },
+    "Before": {
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Antes"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Avant"}},
+        "pt": {"stringUnit": {"state": "translated", "value": "Antes"}},
+        "de": {"stringUnit": {"state": "translated", "value": "Vorher"}}
+      }
+    },
+    "After": {
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Después"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Après"}},
+        "pt": {"stringUnit": {"state": "translated", "value": "Depois"}},
+        "de": {"stringUnit": {"state": "translated", "value": "Nachher"}}
+      }
+    },
+    "Snapshot": {
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Instantánea"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Instantané"}},
+        "pt": {"stringUnit": {"state": "translated", "value": "Instantâneo"}},
+        "de": {"stringUnit": {"state": "translated", "value": "Momentaufnahme"}}
+      }
+    },
+    "Changes": {
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Cambios"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Modifications"}},
+        "pt": {"stringUnit": {"state": "translated", "value": "Alterações"}},
+        "de": {"stringUnit": {"state": "translated", "value": "Änderungen"}}
+      }
+    },
+    "No matching items": {
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "No hay coincidencias"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Aucun résultat"}},
+        "pt": {"stringUnit": {"state": "translated", "value": "Nenhum resultado"}},
+        "de": {"stringUnit": {"state": "translated", "value": "Keine Treffer"}}
+      }
+    },
+    "No changes": {
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Sin cambios"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Aucune modification"}},
+        "pt": {"stringUnit": {"state": "translated", "value": "Nenhuma alteração"}},
+        "de": {"stringUnit": {"state": "translated", "value": "Keine Änderungen"}}
+      }
+    },
+    "No packages or services": {
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "No hay paquetes ni servicios"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Aucun paquet ni service"}},
+        "pt": {"stringUnit": {"state": "translated", "value": "Nenhum pacote ou serviço"}},
+        "de": {"stringUnit": {"state": "translated", "value": "Keine Pakete oder Dienste"}}
+      }
+    },
+    "Change": {
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Cambio"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Modification"}},
+        "pt": {"stringUnit": {"state": "translated", "value": "Alteração"}},
+        "de": {"stringUnit": {"state": "translated", "value": "Änderung"}}
+      }
+    },
+    "Added": {
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Añadido"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Ajouté"}},
+        "pt": {"stringUnit": {"state": "translated", "value": "Adicionado"}},
+        "de": {"stringUnit": {"state": "translated", "value": "Hinzugefügt"}}
+      }
+    },
+    "Removed": {
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Eliminado"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Supprimé"}},
+        "pt": {"stringUnit": {"state": "translated", "value": "Removido"}},
+        "de": {"stringUnit": {"state": "translated", "value": "Entfernt"}}
+      }
+    },
+    "Changed": {
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Modificado"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Modifié"}},
+        "pt": {"stringUnit": {"state": "translated", "value": "Alterado"}},
+        "de": {"stringUnit": {"state": "translated", "value": "Geändert"}}
+      }
+    },
+    "Not listed": {
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "No figura"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Absent"}},
+        "pt": {"stringUnit": {"state": "translated", "value": "Não listado"}},
+        "de": {"stringUnit": {"state": "translated", "value": "Nicht gelistet"}}
+      }
+    },
+    "Filter packages...": {
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Filtrar paquetes…"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Filtrer les paquets…"}},
+        "pt": {"stringUnit": {"state": "translated", "value": "Filtrar pacotes…"}},
+        "de": {"stringUnit": {"state": "translated", "value": "Pakete filtern …"}}
+      }
+    },
+    "Package sizes": {
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Tamaños de los paquetes"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Taille des paquets"}},
+        "pt": {"stringUnit": {"state": "translated", "value": "Tamanhos dos pacotes"}},
+        "de": {"stringUnit": {"state": "translated", "value": "Paketgrößen"}}
+      }
+    },
+    "Total": {
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Total"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Total"}},
+        "pt": {"stringUnit": {"state": "translated", "value": "Total"}},
+        "de": {"stringUnit": {"state": "translated", "value": "Gesamt"}}
+      }
+    },
+    "Shared": {
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Compartida"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Partagée"}},
+        "pt": {"stringUnit": {"state": "translated", "value": "Compartilhada"}},
+        "de": {"stringUnit": {"state": "translated", "value": "Gemeinsam genutzt"}}
+      }
+    },
+    "Counted once across selected packages.": {
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Solo se cuenta una vez entre los paquetes seleccionados."}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Comptée une seule fois pour les paquets sélectionnés."}},
+        "pt": {"stringUnit": {"state": "translated", "value": "Contada apenas uma vez entre os pacotes selecionados."}},
+        "de": {"stringUnit": {"state": "translated", "value": "Wird für alle ausgewählten Pakete nur einmal gezählt."}}
+      }
+    },
+    "Service Health": {
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Estado de los servicios"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "État des services"}},
+        "pt": {"stringUnit": {"state": "translated", "value": "Estado dos serviços"}},
+        "de": {"stringUnit": {"state": "translated", "value": "Dienststatus"}}
+      }
+    },
+    "Restart skipped": {
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Reinicio omitido"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Redémarrage non effectué"}},
+        "pt": {"stringUnit": {"state": "translated", "value": "Reinício não realizado"}},
+        "de": {"stringUnit": {"state": "translated", "value": "Neustart übersprungen"}}
+      }
+    },
+    "Service status changed or could not be verified. Nothing was restarted.": {
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "El estado del servicio cambió o no se pudo verificar. No se reinició nada."}},
+        "fr": {"stringUnit": {"state": "translated", "value": "L’état du service a changé ou n’a pas pu être vérifié. Aucun service n’a été redémarré."}},
+        "pt": {"stringUnit": {"state": "translated", "value": "O estado do serviço mudou ou não pôde ser verificado. Nenhum serviço foi reiniciado."}},
+        "de": {"stringUnit": {"state": "translated", "value": "Der Dienststatus hat sich geändert oder konnte nicht überprüft werden. Es wurde kein Dienst neu gestartet."}}
+      }
+    },
+    "Refresh the list and try again.": {
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Actualiza la lista e inténtalo de nuevo."}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Actualisez la liste et réessayez."}},
+        "pt": {"stringUnit": {"state": "translated", "value": "Atualize a lista e tente novamente."}},
+        "de": {"stringUnit": {"state": "translated", "value": "Aktualisiere die Liste und versuche es erneut."}}
+      }
+    },
+    "Loading upgrade preview...": {
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Cargando la vista previa de la actualización…"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Chargement de l’aperçu de la mise à jour…"}},
+        "pt": {"stringUnit": {"state": "translated", "value": "Carregando a prévia da atualização…"}},
+        "de": {"stringUnit": {"state": "translated", "value": "Vorschau wird geladen …"}}
+      }
+    },
+    "May also change": {
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Otros cambios posibles"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Autres changements possibles"}},
+        "pt": {"stringUnit": {"state": "translated", "value": "Outras alterações possíveis"}},
+        "de": {"stringUnit": {"state": "translated", "value": "Weitere mögliche Änderungen"}}
+      }
+    },
+    "Running services": {
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Servicios en ejecución"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Services actifs"}},
+        "pt": {"stringUnit": {"state": "translated", "value": "Serviços em execução"}},
+        "de": {"stringUnit": {"state": "translated", "value": "Laufende Dienste"}}
+      }
+    },
+    "Dependency information is incomplete.": {
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "La información sobre las dependencias está incompleta."}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Les informations sur les dépendances sont incomplètes."}},
+        "pt": {"stringUnit": {"state": "translated", "value": "As informações sobre as dependências estão incompletas."}},
+        "de": {"stringUnit": {"state": "translated", "value": "Die Angaben zu Abhängigkeiten sind unvollständig."}}
+      }
+    },
+    "Service status is incomplete.": {
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "No se pudo comprobar el estado de todos los servicios."}},
+        "fr": {"stringUnit": {"state": "translated", "value": "L’état de certains services n’a pas pu être vérifié."}},
+        "pt": {"stringUnit": {"state": "translated", "value": "Não foi possível verificar o status de todos os serviços."}},
+        "de": {"stringUnit": {"state": "translated", "value": "Der Status einiger Dienste konnte nicht ermittelt werden."}}
+      }
+    },
+    "Some package versions are unknown.": {
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Se desconocen algunas versiones de paquetes."}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Certaines versions de paquets sont inconnues."}},
+        "pt": {"stringUnit": {"state": "translated", "value": "Algumas versões de pacotes são desconhecidas."}},
+        "de": {"stringUnit": {"state": "translated", "value": "Einige Paketversionen sind unbekannt."}}
+      }
+    },
     "Cleanup preview changed": {
       "localizations": {
         "es": {"stringUnit": {"state": "translated", "value": "La vista previa de limpieza ha cambiado"}},
@@ -167,14 +471,6 @@
         "fr": {"stringUnit": {"state": "translated", "value": "Caskroom"}},
         "pt": {"stringUnit": {"state": "translated", "value": "Caskroom"}},
         "de": {"stringUnit": {"state": "translated", "value": "Caskroom"}}
-      }
-    },
-    "Largest packages": {
-      "localizations": {
-        "es": {"stringUnit": {"state": "translated", "value": "Paquetes más grandes"}},
-        "fr": {"stringUnit": {"state": "translated", "value": "Paquets les plus volumineux"}},
-        "pt": {"stringUnit": {"state": "translated", "value": "Maiores pacotes"}},
-        "de": {"stringUnit": {"state": "translated", "value": "Größte Pakete"}}
       }
     },
     "Apps outside Caskroom are excluded. Homebrew estimates savings with brew cleanup -n.": {
