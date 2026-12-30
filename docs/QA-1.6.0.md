@@ -140,9 +140,37 @@ ditto -c -k --sequesterRsrc --keepParent dist/v1.6.0-local/Brewwery.app \
    receipts and an empty operation journal.
 5. The executable in `/Applications` remained on 1.5.0 with unchanged SHA-256.
 
+## Public delivery
+
+- Published [v1.6.0](https://github.com/brewwery/brewwery/releases/tag/v1.6.0)
+  at `09fd8b1` as the latest stable release. A clean local checkout of
+  `649494a` passed 377 tests plus the opt-in AppKit menu test, 16 appcast
+  checks and universal packaging. Only CI and documentation changed between
+  those commits. [Native CI](https://github.com/brewwery/brewwery/actions/runs/52772278989)
+  passed for the tagged commit on retry after GitHub could not allocate
+  a runner on the first attempt.
+- Downloaded the GitHub DMG and checksum file without authentication.
+  The checksum passed, both files matched the local originals byte for
+  byte and the independent server download matched the same SHA-256.
+  The public DMG passed signature, stapled ticket and Gatekeeper checks.
+- Deployed site `78d9061` and docs `5c99d25` while the feed still served
+  1.5.0. Checked 33 public pages in 11 languages, the docs including the
+  upgrade guide, and the 13-page Pagefind index. The unversioned mirror,
+  versioned download and five download button URLs returned the same DMG.
+- Site `01c3d08` then promoted the [stable feed](https://www.brewwery.com/appcast.xml).
+  The public XML matched the staged SHA-256:
+  `f5ade23484c70f88a7ebef629b6b41e0d9be4f6cf80b462f4e50dfbc09b33a7c`.
+  Downloaded the enclosure from the public XML and verified its GitHub URL,
+  build 160, minimum macOS 14.0, exact length and EdDSA signature. Its
+  contents were identical to the site mirror.
+- Sparkle CLI `--probe` on a temporary 1.5.0 copy with isolated defaults
+  and the original feed URL changed from `No new update available!` to
+  `Update available!`. Both the probe copy and the installed app stayed
+  on 1.5.0.
+
 ## Test boundaries
 
-The installation above used local artifacts, not the app menu or a
-public download. Verify the public DMG before publishing any feed update.
+Installation and relaunch used a local feed. The public test verified
+discovery and delivery, not another installation through the app menu.
 Real Intel hardware, macOS 14, a fresh macOS account, live Homebrew mutations,
 system notification delivery, VoiceOver and Reduce Motion were not tested here.
