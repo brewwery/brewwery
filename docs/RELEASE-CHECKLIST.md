@@ -18,11 +18,10 @@ changes. Do not promote the public feed or downloads until the final DMG is veri
 4. Repeat `bash Scripts/verify-app.sh dist/Brewwery.app` after copying/unzipping the bundle.
    Its `--build-info` probe does not start the GUI, Sparkle or Homebrew.
 
-CI uses macos-26 / Xcode 26.6 from the
-[runner image inventory](https://github.com/actions/runner-images/blob/main/images/macos/macos-26-Readme.md).
-Isolated tests also pass with Xcode 16.4, but its multi-architecture SwiftPM build fails
-while generating the universal build graph. Use the newer toolchain for packaging;
-the application's minimum macOS version remains 14.0.
+CI uses Xcode 27.3 on the
+[xcode-27 runner](https://github.com/actions/runner-images/blob/main/images/macos/xcode-27-arm64-Readme.md)
+to match the release toolchain. Xcode 26.6 (Swift 6.3.3) aborted during IR generation
+for `SnapshotsView.swift` in the 1.6.0 test build. The app still targets macOS 14.0.
 It needs no signing secrets and never invokes the opt-in live tests. A successful workflow
 is a build/test result, not a notarized public release.
 

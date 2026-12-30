@@ -75,7 +75,7 @@ amount there. Brewwery does not collect payment details.
 ## Requirements
 
 * macOS 14 or later, Apple Silicon or Intel (see `docs/ARCHITECTURE-DECISIONS.md` §2)
-* Xcode 26.6 or later for universal packaging (Swift 6; isolated tests also pass with Xcode 16.4)
+* Xcode 27.3 (Swift 6) for the tested development and universal packaging toolchain
 * Homebrew, for the app to manage — Apple Silicon and Intel prefixes are both supported
 
 ## Build and run
